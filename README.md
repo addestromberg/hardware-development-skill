@@ -33,8 +33,9 @@ mechanical/mirror-assembly/
 └── variants/
 ```
 
-- `latest` is a relative symbolic link to the active directory under `versions/`. Normal work edits that active version. A deliberate revision advances `latest` and makes the outgoing version historical and immutable.
-- Variants coexist with the primary design. Shared components can have their own revisions. Historical designs reference explicit component versions, including any transitive workspace dependencies needed to open them. Verify how each supported authoring application resolves paths from `latest` and from the physical revision directory.
+- `latest` is a relative symbolic link to the active directory under `versions/`. Routine edits stay in the same version while it is editable. A human can freeze that revision in place when it is ready to preserve. Freezing makes the revision read-only, and `latest` continues pointing to it.
+- To resume work on a frozen design, a human explicitly starts a new revision. `hw` clones the frozen revision into the next writable version, then advances `latest`. A human can also choose to start a new revision while the current one is editable, which freezes the outgoing revision. Agents may run these operations at the human's direction. Saving or editing a file never creates a revision.
+- Variants coexist with the primary design. Shared components can have their own revisions. A frozen design references explicit, frozen component versions, including any transitive workspace dependencies needed to open it. An editable design can use components still in development. Before freezing the design, freeze the revisions it depends on and verify its pinned references. Verify how each supported authoring application resolves paths from `latest` and from the physical revision directory.
 - Keep native engineering files and current deliverables together. Depending on the design, deliverables include renders, drawings, simulation reports, charts, manufacturing outputs and design documentation. Use stable filenames and replace regenerated equivalents. Invalidate or remove generated deliverables when their sources change.
 - Keep raw simulation output and other working artifacts under `agent/`. Retain raw data needed to reproduce results. Put readable simulation reports with the design and include assumptions, units, boundary conditions, results, conclusions and visualizations where helpful.
 
@@ -45,6 +46,7 @@ The initial Python CLI should use the standard library where practical.
 ```bash
 hw init my-project
 hw design new mechanical mirror-assembly
+hw version freeze mechanical/mirror-assembly
 hw version new mechanical/mirror-assembly
 hw variant new mechanical/mirror-assembly short-arm
 hw status
@@ -67,8 +69,7 @@ Validation must flag missing, stale, and broken dependency records. An edit that
 
 | Decision | Question to resolve |
 | --- | --- |
-| Revision integrity | Should protection rely on the CLI leaving historical files untouched, or should validation also detect edits made outside the CLI? |
-| Component pins | When does a component revision become immutable enough for a historical assembly to depend on it? |
+| Revision integrity | Beyond making frozen revisions read-only, should validation fingerprint their contents to detect later edits, including in a fresh checkout? |
 | Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
 | Generated output freshness | Which outputs should the CLI track, and should it report, quarantine, or remove stale deliverables when sources change? |
 | Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
@@ -84,8 +85,8 @@ Validation must flag missing, stale, and broken dependency records. An edit that
 
 - A person can open any design's `latest` directory and immediately find the current engineering files and deliverables. Superseded outputs and agent working files stay out of that view.
 - Initialization and design creation produce the agreed layout with no unused folders. A workspace can be moved to another parent directory and its `latest` links remain usable.
-- A deliberate revision updates `latest` and preserves the outgoing revision. Routine edits keep the version number. Failed operations preserve the previous active design and its contents.
-- A variant coexists with the original design. A historical assembly continues to open against its pinned component version when the component advances.
+- Routine edits keep the version number. Freezing makes the revision read-only in place, with `latest` still pointing to it. An explicit new revision advances `latest` to a writable copy and preserves the outgoing revision. Failed operations preserve the previous active design and its contents.
+- A variant coexists with the original design. A frozen assembly's component references point to frozen revisions. It continues to open with those components when their designs advance.
 - Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
 - A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
