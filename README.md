@@ -56,6 +56,8 @@ hw status
 hw validate
 hw clean --dry-run
 hw archive mechanical/mirror-assembly
+hw export /path/to/my-project.zip
+hw restore /path/to/extracted-bundle
 ```
 
 `hw-workspace` comes first. `hw-mechanical`, `hw-electrical`, `hw-validation` and `hw-documentation` follow once the workspace workflow has been tested with real designs. Each skill follows this specification and is independently usable. The project has no database, web application, required MCP service, or enterprise lifecycle system.
@@ -82,7 +84,8 @@ Renders are the primary review surface during mechanical iteration. After a succ
 
 - Track generated outputs and their input fingerprints under `agent/`. When inputs change, remove the stale managed render from the editable revision and generate its replacement in a staging directory under `agent/`. Publish the completed image at the same filename after verifying that its inputs are still current.
 - A render failure leaves the image missing and the failure visible in validation. Cleanup targets registered generated files in the editable revision. A dry run lists the exact candidates. Frozen revisions and human-authored files are preserved.
-- When a human identifies a mechanical design as finished, the agent prepares dimensioned drawings in `drawings/` and Blender EEVEE product shots in `renders/` while the revision is still writable. Use the finished geometry, materials that represent the intended part, and lighting and camera angles that show its form and details. Put Blender scenes, lighting setups, source assets used for rendering and intermediate geometry exports under `agent/`. The rendered images are the deliverables.
+- When a human asks to finish a mechanical design, the agent prepares dimensioned drawings in `drawings/` and Blender EEVEE product shots in `renders/`. Keep the revision editable during review so the human can iterate on dimensions, camera angles, materials and lighting. The human can defer either deliverable. Record the pending work under `agent/` and carry it into the continuation handoff.
+- Use the finished geometry, materials that represent the intended part, and lighting and camera angles that show its form and details. Put Blender scenes, lighting setups, source assets used for rendering and intermediate geometry exports under `agent/`. The rendered images are the deliverables. Freezing remains a separate, explicit decision.
 - SolidCraft documents drawing-sheet exports through `drawing.export`, including vector PDF. Verify drawing automation in the installed build and inspect the resulting dimensions and sheet before publishing it. [SolidCraft command reference](https://docs.solidcraft.io/reference/commands.html)
 
 ## Target development environment
@@ -91,12 +94,21 @@ Codex, SolidCraft, KiCad and Blender run on a headless development box. The revi
 
 The validation workflow should accommodate SPICE, CFD and FEM tools as needed. Keep solver working files and reproducibility data under `agent/` and publish readable results and charts relevant to the design.
 
+## Portable project export and restore
+
+Run `hw export` from the workspace to write a continuation ZIP to a chosen local path. Copy the completed file to Proton Drive, an external disk or another storage location. Export is separate from changing a design's lifecycle with `hw archive`.
+
+- Package the engineering workspace, current and frozen revisions, variants, documentation, dependency and integrity records, and agent files needed to continue or reproduce work. Include project-owned render inputs, retained solver data and firmware history, including pinned commits and in-progress working files. Leave out disposable logs and caches, host credentials and secret values. Report missing data needed for continuation.
+- Put a `RESTORE.md` at the bundle root. It tells a human or Codex how to get a compatible `hw` version, restore the project, check and install missing tools, and find the current task and deferred work. Record the project toolchain with tool versions, installation sources, project-owned configuration, and relevant host requirements such as the graphics stack for EEVEE. Document credentials that must be supplied separately by name where needed.
+- Restore verifies the export manifest, recreates relative symbolic links and read-only state for frozen revisions, and runs workspace validation. Record link targets in the manifest so restore can rebuild them when a ZIP extractor does not preserve links. Restore into a new workspace and report remaining manual setup or unavailable tools. Codex can then resume from the restored project and its recorded task state.
+- A continuation request can start with, “Restore this project for continuation,” from the extracted bundle. The restore guide should work on a fresh machine where the project tools have yet to be installed.
+
 ## Architecture interview
 
 | Decision | Question to resolve |
 | --- | --- |
 | Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
-| Finished-design workflow | Should every freeze trigger drawings and product shots, or should those be prepared when the human marks a revision finished? |
+| Deferred deliverables | If a human freezes a revision with drawings or product shots deferred, how should later publication preserve the frozen revision? |
 | Other generated deliverables | Which additional outputs should use the same freshness checks as renders? |
 | Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
 | Devbox compatibility | Which operating system, SolidCraft and Blender versions, and GPU are available for the first headless checks? |
@@ -104,7 +116,7 @@ The validation workflow should accommodate SPICE, CFD and FEM tools as needed. K
 ## Proposed roadmap
 
 1. Confirm the remaining architecture decisions. Use minimal files to check SolidCraft and KiCad path handling on the devbox, including opens and saves through `latest` and access to a frozen pinned component. Smoke-test SolidCraft preview and drawing export and one EEVEE render on the target setup.
-2. Implement `hw-workspace` and the Python CLI against the agreed filesystem contract. Cover normal commands, safe render replacement and cleanup, validation, failure recovery and preservation of historical data with automated tests.
+2. Implement `hw-workspace` and the Python CLI against the agreed filesystem contract. Cover normal commands, safe render replacement and cleanup, validation, a ZIP export and restore round trip, failure recovery and preservation of historical data with automated tests.
 3. Walk through a SolidCraft part iteration and assembly with a pinned external part, and a KiCad project with project-relative dependencies and manufacturing outputs. Verify a finished mechanical revision with a dimensioned drawing and EEVEE product shot before expanding the other skills.
 
 ## Proposed acceptance criteria
@@ -118,6 +130,7 @@ The validation workflow should accommodate SPICE, CFD and FEM tools as needed. K
 - A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
 - A board with a declared firmware dependency can freeze only with a valid local commit. Its firmware pin survives a branch change and validation reports a missing commit.
 - A mechanical edit replaces registered previews at the same filenames. A failed render exposes a missing output and leaves no stale image presented as current. A completed iteration is reviewable through images on a laptop or phone.
-- A finished mechanical revision contains a dimensioned drawing and EEVEE product images made from its final geometry. Editable Blender scenes and render inputs are kept under `agent/`.
+- Finishing a mechanical design starts drawing and EEVEE product-shot preparation. A reviewer can request changes within the editable revision or defer a deliverable. Deferred work is visible in the continuation handoff. Editable Blender scenes and render inputs are kept under `agent/`.
+- Export a project with an active revision, a frozen component, a variant, a firmware pin and deferred work. Restore it to a new location using the bundle guide. Verify links, frozen fingerprints, the firmware commit, toolchain requirements and the recorded next task. The source workspace and any existing restore destination are preserved.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
 - The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
