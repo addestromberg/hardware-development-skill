@@ -1,0 +1,80 @@
+name: Release hw
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add "$TARGET" --toolchain stable
+      - name: Test and build
+        run: |
+          cargo +stable test --locked --target "$TARGET"
+          cargo +stable build --locked --release --target "$TARGET"
+      - name: Check release version and package binary
+        shell: bash
+        run: |
+          binary="target/$TARGET/release/hw"
+          version="$("$binary" --version)"
+          if [[ "$version" != "hardware-development-skill ${GITHUB_REF_NAME#v}" ]]; then
+            printf 'Tag %s does not match %s\n' "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+          mkdir -p package dist
+          install -m 755 "$binary" package/hw
+          install -m 644 LICENSE package/LICENSE
+          tar -czf "dist/hw-$GITHUB_REF_NAME-linux-$ARCH.tar.gz" -C package hw LICENSE
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: hw-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: hw-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Publish archives and checksums
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd dist
+          archives=("hw-$GITHUB_REF_NAME-linux-x86_64.tar.gz" "hw-$GITHUB_REF_NAME-linux-aarch64.tar.gz")
+          sha256sum "${archives[@]}" > SHA256SUMS
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS --verify-tag --generate-notes "${flags[@]}"

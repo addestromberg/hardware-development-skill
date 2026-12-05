@@ -6,7 +6,7 @@ A small CLI tool and skills for structuring directory and file based hardware de
 
 ## Get started
 
-Build the CLI with stable Rust on a Unix host with relative symbolic links. The first release is tested on Linux.
+For a published version, download the Linux archive matching `uname -m` from [GitHub Releases](https://github.com/addestromberg/hardware-development-skill/releases). Extract it and put `hw` on your `PATH`. The `x86_64` and `aarch64` archives contain standalone binaries. You can also build from a checkout with stable Rust on a Unix host with relative symbolic links.
 
 ```bash
 cargo install --locked --path .
@@ -148,3 +148,7 @@ Run `hw export` from the workspace to write a continuation ZIP to a chosen local
 Run `cargo test --locked` for CLI integration tests. They exercise explicit freezes, independent variants, pinned components, stale renders and export/restore with a firmware repository. Run `cargo clippy --all-targets -- -D warnings` with Clippy installed.
 
 The headless Linux smoke run used SolidCraft 0.55.0, KiCad 9.0.2 and Blender 4.3.2. It checked a SolidCraft assembly with a relative pin after moving the source workspace aside, a dimensioned PDF, an EEVEE product shot, KiCad Gerber and drill output, and a KiCad project-relative STEP model before and after restoring the workspace. Repeat these checks on the target devbox and graphics stack.
+
+## Releases
+
+Set the version in `Cargo.toml` and update `Cargo.lock`, then push a matching `v` tag from the commit to release. The release workflow tests the CLI and builds static Linux binaries for x86_64 and aarch64. GitHub publishes the archives and `SHA256SUMS` after both builds pass.
