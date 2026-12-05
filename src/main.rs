@@ -3,6 +3,7 @@ compile_error!("hw currently requires a Unix filesystem with relative symbolic l
 
 mod bundle;
 mod files;
+mod prereq;
 mod skills;
 mod workspace;
 
@@ -23,6 +24,12 @@ struct Cli {
 enum Operation {
     /// Create a workspace with README.md and AGENTS.md.
     Init { project: PathBuf },
+    /// Check devbox tools, tested versions, and optional Codex MCP servers.
+    Prereq {
+        /// Output the inventory as JSON for agents and scripts.
+        #[arg(long)]
+        json: bool,
+    },
     /// Install Codex skills bundled with this binary.
     Skills {
         #[command(subcommand)]
@@ -192,6 +199,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::FAILURE
             });
         }
+        Operation::Prereq { json } => {
+            let cwd = std::env::current_dir()?;
+            let root = Workspace::find_root(&cwd)?.unwrap_or(cwd);
+            let report = prereq::collect(&root);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                report.print();
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         Operation::Skills {
             command: Skills::Install { user },
         } => {
@@ -314,7 +332,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             workspace.retire_output(&design, &filename)?;
             println!("Retired {}", filename.display());
         }
-        Operation::Init { .. } | Operation::Restore { .. } | Operation::Skills { .. } => {
+        Operation::Init { .. }
+        | Operation::Restore { .. }
+        | Operation::Skills { .. }
+        | Operation::Prereq { .. } => {
             unreachable!()
         }
     }

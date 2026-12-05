@@ -410,7 +410,18 @@ fn restores_a_normally_extracted_bundle_and_rejects_modified_file_bytes() {
     assert!(fs::read_to_string(extracted.join("RESTORE.md"))
         .unwrap()
         .contains("hw skills install"));
-    assert!(extracted.join("toolchain.json").is_file());
+    let toolchain: serde_json::Value =
+        serde_json::from_slice(&fs::read(extracted.join("toolchain.json")).unwrap()).unwrap();
+    assert!(toolchain["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool["name"] == "Blender"));
+    assert!(toolchain["mcp"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|server| server["name"] == "SolidCraft MCP"));
     assert!(!extracted.join("project/mechanical/bracket/latest").exists());
     let restored = project.temp.path().join("restored");
     project.hw(&[
@@ -468,4 +479,72 @@ fn installs_bundled_codex_skill_from_a_nested_directory_and_preserves_edits() {
         "differs from the bundled skill",
     );
     assert_eq!(fs::read_to_string(&manifest).unwrap(), "local notes");
+}
+
+#[test]
+fn prereq_reports_versions_missing_tools_and_redacted_mcp_status_outside_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    for (name, body) in [
+        ("blender", "printf '%s\n' 'Blender 4.2.3'"),
+        ("kicad-cli", "printf '%s\n' '9.0.2+package1'"),
+        (
+            "solidcraft-cli",
+            "printf '%s\n' 'solidcraft-cli 0.55.0-rc.2'",
+        ),
+        ("foamVersion", "printf '%s\n' '13'"),
+        (
+            "ngspice",
+            "printf '%s\n' '****' '** ngspice-44.2 : Circuit level simulation program'",
+        ),
+        (
+            "codex",
+            r#"if [ "$1" = "--version" ]; then
+                  printf '%s\n' 'codex-cli 0.140.0'
+               else
+                  printf '%s\n' '[{"name":"solidcraft","enabled":true,"transport":{"env":{"TOKEN":"fixture-secret"}}},{"name":"blender-mcp","enabled":false}]'
+               fi"#,
+        ),
+    ] {
+        let path = bin.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let report = good(
+        Command::new(env!("CARGO_BIN_EXE_hw"))
+            .current_dir(dir.path())
+            .env("PATH", &bin)
+            .args(["prereq", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!report.contains("fixture-secret"));
+    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+    let tool = |name| {
+        report["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()
+    };
+    let server = |name| {
+        report["mcp"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(tool("Blender")["status"], "older_than_tested");
+    assert_eq!(tool("SolidCraft")["status"], "older_than_tested");
+    assert_eq!(tool("KiCad")["status"], "available");
+    assert_eq!(tool("KiCad")["version"], "9.0.2");
+    assert_eq!(tool("Git")["status"], "missing");
+    assert_eq!(tool("OpenFOAM")["version"], "13");
+    assert_eq!(tool("ngspice")["version"], "44.2");
+    assert_eq!(server("SolidCraft MCP")["status"], "configured");
+    assert_eq!(server("Blender MCP")["status"], "disabled");
+    assert_eq!(server("KiCad MCP")["status"], "not_configured");
 }

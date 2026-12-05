@@ -170,6 +170,13 @@ pub fn lock(path: &Path) -> Result<File> {
 
 impl Workspace {
     pub fn discover(start: &Path) -> Result<Self> {
+        let Some(root) = Self::find_root(start)? else {
+            bail!("no hw workspace found; run hw init or use a directory inside an existing workspace");
+        };
+        Self::open(&root)
+    }
+
+    pub fn find_root(start: &Path) -> Result<Option<PathBuf>> {
         let start = start.canonicalize()?;
         for dir in start.ancestors() {
             let marker = dir.join("AGENTS.md");
@@ -178,10 +185,10 @@ impl Workspace {
                     .lines()
                     .any(|line| line == MARKER)
             {
-                return Self::open(dir);
+                return Ok(Some(dir.to_owned()));
             }
         }
-        bail!("no hw workspace found; run hw init or use a directory inside an existing workspace");
+        Ok(None)
     }
 
     pub fn open(root: &Path) -> Result<Self> {

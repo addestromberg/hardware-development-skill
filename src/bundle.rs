@@ -1,5 +1,5 @@
 use crate::{
-    files,
+    files, prereq,
     workspace::{self, Workspace},
 };
 use anyhow::{bail, Context, Result};
@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const MANIFEST: &str = "manifest.json";
@@ -92,74 +91,12 @@ fn ignored(root: &Path) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
-#[derive(Serialize)]
-struct Tool {
-    name: &'static str,
-    version: Option<String>,
-    source: &'static str,
-}
-
-fn tools(root: &Path) -> Vec<Tool> {
-    let version = env!("CARGO_PKG_VERSION");
-    let mut found = vec![Tool {
-        name: "hw",
-        version: Some(version.into()),
-        source: "https://github.com/addestromberg/hardware-development-skill",
-    }];
-    for (name, binary, flag, source) in [
-        (
-            "SolidCraft",
-            "solidcraft-cli",
-            "--version",
-            "https://github.com/tangency-labs/solidcraft/releases",
-        ),
-        (
-            "KiCad",
-            "kicad-cli",
-            "version",
-            "https://www.kicad.org/download/",
-        ),
-        (
-            "Blender",
-            "blender",
-            "--version",
-            "https://www.blender.org/download/",
-        ),
-        ("Git", "git", "--version", "https://git-scm.com/downloads"),
-        (
-            "Codex",
-            "codex",
-            "--version",
-            "https://developers.openai.com/codex/cli/",
-        ),
-    ] {
-        let version = Command::new(binary)
-            .arg(flag)
-            .current_dir(root)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .lines()
-                    .find(|line| !line.trim().is_empty())
-                    .map(str::to_owned)
-            });
-        found.push(Tool {
-            name,
-            version,
-            source,
-        });
-    }
-    found
-}
-
 fn restore_guide(workspace: &str) -> String {
     format!(
         r#"# Restore {workspace} for continuation
 
 1. Open a shell or Codex at this extracted bundle. You can ask, “Restore this project for continuation.”
-2. Read `toolchain.json` for the detected development tools, versions and official installation sources. Read `project/agent/toolchain.md` if present for project-specific tools, build settings and prerequisites. Check what is installed, and install the needed tools. GPU drivers and credentials must be supplied by the new host. Configure firmware remotes again if needed.
+2. Read `toolchain.json` for the detected development tools, versions and official installation sources. Read `project/agent/toolchain.md` if present for project-specific tools, build settings and prerequisites. Run `hw prereq --json` on the new box once `hw` is available. Compare it with the exported inventory and install the tools and optional servers needed by this project. GPU drivers and credentials must be supplied by the new host. Configure firmware remotes again if needed.
 3. Install `hw` from the hardware-development-skill repository if it is missing. The detected `hw` version is in `toolchain.json`.
 4. Run `hw restore . ../restored-project` to verify the files, recreate relative symbolic links, restore filesystem permissions and check the workspace. A ZIP can also be passed directly as the source. Pick a new destination directory.
 5. Run `hw skills install` in the restored project to make the bundled `hw-workspace` skill available to Codex. Open the project and read `AGENTS.md`, `README.md` and `agent/handoff.md` if present. Review `hw status` and `hw validate` and continue the recorded next task. Resolve tool, credential or project validation issues that affect that task.
@@ -291,12 +228,7 @@ pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
     zip.start_file("RESTORE.md", options)?;
     zip.write_all(restore_guide(name).as_bytes())?;
     zip.start_file("toolchain.json", options)?;
-    serde_json::to_writer_pretty(
-        &mut zip,
-        &serde_json::json!({
-            "os": std::env::consts::OS, "architecture": std::env::consts::ARCH, "tools": tools(&workspace.root),
-        }),
-    )?;
+    serde_json::to_writer_pretty(&mut zip, &prereq::collect(&workspace.root))?;
     zip.finish()?.sync_all()?;
     tmp.persist_noclobber(output)
         .with_context(|| format!("writing {}", output.display()))?;

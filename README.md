@@ -10,6 +10,7 @@ For a published version, download the Linux archive matching `uname -m` from [Gi
 
 ```bash
 cargo install --locked --path .
+hw prereq
 hw init my-project
 cd my-project
 hw skills install
@@ -106,6 +107,10 @@ Renders are the primary review surface during mechanical iteration. After a succ
 - SolidCraft documents drawing-sheet exports through `drawing.export`, including vector PDF. Verify drawing automation in the installed build and inspect the resulting dimensions and sheet before publishing it. [SolidCraft command reference](https://docs.solidcraft.io/reference/commands.html)
 
 ## Target development environment
+
+Run `hw prereq` on a new devbox, including before creating or restoring a project. Use `hw prereq --json` when you want Codex or a script to read the inventory. It reports installed versions, missing tools, tested baselines, and upstream install sources. For example, an older Blender version is flagged for review against the version used in the headless smoke test. Use the versions your project needs and run a representative smoke test after setup.
+
+The inventory includes Codex, SolidCraft, KiCad, Blender, Git, and optional simulation tools such as ngspice, OpenFOAM and CalculiX. Its optional MCP entries report whether Codex has a matching server configured or disabled. Check connectivity and native tool behavior separately. Use the local CLI workflow whenever that is sufficient. Keep any project-specific packages, version pins and solver integrations in `agent/toolchain.md`; exports carry that file alongside the detected `toolchain.json`.
 
 Codex, SolidCraft, KiCad and Blender run on a headless development box. The review outputs should be directly readable from a laptop or mobile device. Verify headless SolidCraft preview and drawing export, KiCad file and manufacturing workflows, and Blender EEVEE on the actual Blender build, GPU and driver combination. EEVEE uses the GPU for rendering. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
 
