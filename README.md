@@ -28,6 +28,7 @@ mechanical/mirror-assembly/
 │       ├── assembly.solidcraft
 │       ├── parts/
 │       ├── renders/
+│       ├── drawings/
 │       ├── simulations/
 │       └── documentation/
 └── variants/
@@ -71,25 +72,40 @@ Validation must flag missing, stale, and broken dependency records. An edit that
 
 Firmware uses Git for its own development history. Mechanical and electrical designs use `hw` filesystem revisions. One firmware repository can serve several electrical designs or revisions.
 
-**Proposed freeze rule.** A board revision that declares a firmware dependency can freeze once it has an explicit, locally verifiable firmware commit. Record the repository's workspace-relative path and the full Git commit ID in the board's frozen revision metadata under `agent/`. A board without a firmware dependency can freeze on its own. An editable board can declare a firmware dependency before its commit is chosen.
+A board revision that declares a firmware dependency can freeze once it has an explicit, locally verifiable firmware commit. Record the repository's workspace-relative path and the full Git commit ID in the board's frozen revision metadata under `agent/`. A board without a firmware dependency can freeze on its own. An editable board can declare a firmware dependency before its commit is chosen.
 
 `hw status` shows the pinned commit, and `hw validate` checks that the commit exists in the named repository and that the pin agrees with the frozen revision record. Advancing a firmware branch leaves the pin intact. The CLI uses local Git queries for verification. The firmware repository keeps its own working tree and history.
+
+## Renders and drawings
+
+Renders are the primary review surface during mechanical iteration. After a successful part or assembly edit, the agent refreshes the affected preview views in the same task and makes the new images available for review. Use stable filenames such as `renders/preview-iso.png` and `renders/preview-front.png` so successive iterations can be compared from the same camera angles.
+
+- Track generated outputs and their input fingerprints under `agent/`. When inputs change, remove the stale managed render from the editable revision and generate its replacement in a staging directory under `agent/`. Publish the completed image at the same filename after verifying that its inputs are still current.
+- A render failure leaves the image missing and the failure visible in validation. Cleanup targets registered generated files in the editable revision. A dry run lists the exact candidates. Frozen revisions and human-authored files are preserved.
+- When a human identifies a mechanical design as finished, the agent prepares dimensioned drawings in `drawings/` and Blender EEVEE product shots in `renders/` while the revision is still writable. Use the finished geometry, materials that represent the intended part, and lighting and camera angles that show its form and details. Put Blender scenes, lighting setups, source assets used for rendering and intermediate geometry exports under `agent/`. The rendered images are the deliverables.
+- SolidCraft documents drawing-sheet exports through `drawing.export`, including vector PDF. Verify drawing automation in the installed build and inspect the resulting dimensions and sheet before publishing it. [SolidCraft command reference](https://docs.solidcraft.io/reference/commands.html)
+
+## Target development environment
+
+Codex, SolidCraft, KiCad and Blender run on a headless development box. The review outputs should be directly readable from a laptop or mobile device. Verify headless SolidCraft preview and drawing export, KiCad file and manufacturing workflows, and Blender EEVEE on the actual Blender build, GPU and driver combination. EEVEE uses the GPU for rendering. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
+
+The validation workflow should accommodate SPICE, CFD and FEM tools as needed. Keep solver working files and reproducibility data under `agent/` and publish readable results and charts relevant to the design.
 
 ## Architecture interview
 
 | Decision | Question to resolve |
 | --- | --- |
 | Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
-| Firmware association | Confirm the proposed rule that a board declaring a firmware dependency must pin a commit before freezing. |
-| Generated output freshness | Which outputs should the CLI track, and should it report, quarantine, or remove stale deliverables when sources change? |
+| Finished-design workflow | Should every freeze trigger drawings and product shots, or should those be prepared when the human marks a revision finished? |
+| Other generated deliverables | Which additional outputs should use the same freshness checks as renders? |
 | Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
-| Application and platform support | Which operating systems and mechanical authoring applications must work for the first release? Which sample design should exercise external parts and symbolic links? |
+| Devbox compatibility | Which operating system, SolidCraft and Blender versions, and GPU are available for the first headless checks? |
 
 ## Proposed roadmap
 
-1. Agree on the architecture and choose a mechanical application and operating system for the first compatibility check. Use minimal projects to test opening and saving through `latest`, relative dependency resolution, and opening an older pinned revision.
-2. Implement `hw-workspace` and the Python CLI against the agreed filesystem contract. Cover normal commands, validation, failure recovery and preservation of historical data with automated tests.
-3. Walk through one representative mechanical project with an external part and one KiCad project with project-relative dependencies and manufacturing outputs. Record observed compatibility and resolve workflow blockers before expanding the other skills.
+1. Confirm the remaining architecture decisions. Use minimal files to check SolidCraft and KiCad path handling on the devbox, including opens and saves through `latest` and access to a frozen pinned component. Smoke-test SolidCraft preview and drawing export and one EEVEE render on the target setup.
+2. Implement `hw-workspace` and the Python CLI against the agreed filesystem contract. Cover normal commands, safe render replacement and cleanup, validation, failure recovery and preservation of historical data with automated tests.
+3. Walk through a SolidCraft part iteration and assembly with a pinned external part, and a KiCad project with project-relative dependencies and manufacturing outputs. Verify a finished mechanical revision with a dimensioned drawing and EEVEE product shot before expanding the other skills.
 
 ## Proposed acceptance criteria
 
@@ -100,6 +116,8 @@ Firmware uses Git for its own development history. Mechanical and electrical des
 - A workspace with no Git metadata can create, freeze, clone and validate a revision. Validation detects a frozen file that changes even if the filesystem permissions have been reset.
 - Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
 - A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
-- Under the proposed firmware rule, a board with a declared firmware dependency can freeze only with a valid local commit. Its firmware pin survives a branch change and validation reports a missing commit.
+- A board with a declared firmware dependency can freeze only with a valid local commit. Its firmware pin survives a branch change and validation reports a missing commit.
+- A mechanical edit replaces registered previews at the same filenames. A failed render exposes a missing output and leaves no stale image presented as current. A completed iteration is reviewable through images on a laptop or phone.
+- A finished mechanical revision contains a dimensioned drawing and EEVEE product images made from its final geometry. Editable Blender scenes and render inputs are kept under `agent/`.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
 - The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
