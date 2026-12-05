@@ -1,0 +1,442 @@
+use std::fs;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+struct Project {
+    temp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+fn run(cwd: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hw"))
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn good(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn bad(output: Output, diagnostic: &str) {
+    assert!(
+        !output.status.success(),
+        "expected a failure containing {diagnostic}"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(diagnostic),
+        "expected {diagnostic:?} in {stderr:?}"
+    );
+}
+
+impl Project {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        good(run(temp.path(), &["init", "bench"]));
+        let root = temp.path().join("bench");
+        Self { temp, root }
+    }
+
+    fn hw(&self, args: &[&str]) -> String {
+        good(run(&self.root, args))
+    }
+
+    fn file(&self, name: &str, data: &str) {
+        let path = self.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+
+    fn assert_link(&self, design: &str, version: &str) {
+        assert_eq!(
+            fs::read_link(self.root.join(design).join("latest")).unwrap(),
+            Path::new("versions").join(version)
+        );
+    }
+}
+
+fn writable_tree(path: &Path) {
+    if let Ok(meta) = path.symlink_metadata() {
+        if meta.is_symlink() {
+            return;
+        }
+        fs::set_permissions(
+            path,
+            fs::Permissions::from_mode(meta.permissions().mode() | 0o700),
+        )
+        .unwrap();
+        if meta.is_dir() {
+            for entry in path.read_dir().unwrap() {
+                writable_tree(&entry.unwrap().path());
+            }
+        }
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        writable_tree(self.temp.path());
+    }
+}
+
+#[test]
+fn creates_only_needed_directories_and_freezes_without_advancing() {
+    let project = Project::new();
+    assert_eq!(fs::read_dir(&project.root).unwrap().count(), 2);
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    project.file("mechanical/bracket/latest/bracket.sc", "first edit");
+    project.file("mechanical/bracket/latest/bracket.sc", "second edit");
+    project.assert_link("mechanical/bracket", "v001");
+    bad(
+        run(&project.root, &["version", "freeze", "mechanical/bracket"]),
+        "unchecked native references",
+    );
+    project.hw(&["deps", "set", "mechanical/bracket"]);
+    project.hw(&["version", "freeze", "mechanical/bracket"]);
+    project.assert_link("mechanical/bracket", "v001");
+    let file = project
+        .root
+        .join("mechanical/bracket/versions/v001/bracket.sc");
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o222, 0);
+    project.hw(&["version", "new", "mechanical/bracket"]);
+    project.assert_link("mechanical/bracket", "v002");
+    project.file("mechanical/bracket/latest/bracket.sc", "third edit");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "second edit");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(file, "external edit").unwrap();
+    bad(
+        run(&project.root, &["validate"]),
+        "frozen revision fingerprint mismatch",
+    );
+}
+
+#[test]
+fn component_pins_variants_and_in_place_archive_remain_resolvable() {
+    let project = Project::new();
+    for design in ["bracket", "assembly"] {
+        project.hw(&["design", "new", "mechanical", design]);
+    }
+    let reference = "mechanical/bracket/versions/v001/bracket.sc";
+    project.file(reference, "bracket bytes");
+    project.file("mechanical/assembly/latest/assembly.sc", "assembly bytes");
+    bad(
+        run(
+            &project.root,
+            &[
+                "deps",
+                "set",
+                "mechanical/assembly",
+                "mechanical/bracket/latest/bracket.sc",
+            ],
+        ),
+        "pinned version",
+    );
+    project.hw(&["deps", "set", "mechanical/assembly", reference]);
+    bad(
+        run(&project.root, &["version", "new", "mechanical/assembly"]),
+        "dependency must be frozen",
+    );
+    project.assert_link("mechanical/assembly", "v001");
+    assert!(!project
+        .root
+        .join("mechanical/assembly/versions/v002")
+        .exists());
+    project.hw(&["deps", "set", "mechanical/bracket"]);
+    project.hw(&["archive", "mechanical/bracket"]);
+    project.hw(&["version", "freeze", "mechanical/assembly"]);
+    project.hw(&["variant", "new", "mechanical/assembly", "short-arm"]);
+    project.assert_link("mechanical/assembly/variants/short-arm", "v001");
+    project.hw(&["version", "new", "mechanical/assembly/variants/short-arm"]);
+    project.assert_link("mechanical/assembly", "v001");
+    project.assert_link("mechanical/assembly/variants/short-arm", "v002");
+    bad(
+        run(&project.root, &["version", "new", "mechanical/bracket"]),
+        "archived",
+    );
+    project.hw(&["validate"]);
+    assert!(project.root.join(reference).is_file());
+}
+
+#[test]
+fn native_addition_invalidates_checked_dependencies() {
+    let project = Project::new();
+    project.hw(&["design", "new", "electrical", "board"]);
+    project.file("electrical/board/latest/board.kicad_pcb", "first");
+    project.hw(&["deps", "set", "electrical/board"]);
+    project.file("electrical/board/latest/board.kicad_sch", "new source");
+    bad(run(&project.root, &["validate"]), "stale dependency check");
+    project.hw(&["deps", "set", "electrical/board"]);
+    project.hw(&["validate"]);
+}
+
+#[test]
+fn render_replacement_clears_stale_images_and_preserves_unmanaged_files() {
+    let project = Project::new();
+    let design = "mechanical/bracket";
+    let preview = "mechanical/bracket/latest/renders/preview-iso.png";
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    project.file("mechanical/bracket/latest/bracket.sc", "first");
+    project.hw(&["deps", "set", design]);
+    project.file("agent/tmp/output.png", "first render");
+    let first = project.hw(&["render", "source", design]);
+    project.hw(&[
+        "render",
+        "publish",
+        design,
+        "preview-iso.png",
+        "agent/tmp/output.png",
+        "--source",
+        &first,
+    ]);
+    project.file("mechanical/bracket/latest/renders/user.png", "user asset");
+    project.file("mechanical/bracket/latest/bracket.sc", "second");
+    project.hw(&["deps", "set", design]);
+    assert!(project
+        .hw(&["clean", design, "--dry-run"])
+        .contains("preview-iso.png"));
+    assert!(project.root.join(preview).exists());
+    project.hw(&["clean", design, "--apply"]);
+    assert!(!project.root.join(preview).exists());
+    bad(
+        run(&project.root, &["validate"]),
+        "missing generated output",
+    );
+    bad(
+        run(
+            &project.root,
+            &[
+                "render",
+                "publish",
+                design,
+                "preview-iso.png",
+                "agent/tmp/output.png",
+                "--source",
+                &first,
+            ],
+        ),
+        "changed during rendering",
+    );
+    project.file("agent/tmp/output.png", "second render");
+    let second = project.hw(&["render", "source", design]);
+    bad(
+        run(
+            &project.root,
+            &[
+                "render",
+                "publish",
+                design,
+                "user.png",
+                "agent/tmp/output.png",
+                "--source",
+                &second,
+            ],
+        ),
+        "unmanaged",
+    );
+    project.hw(&[
+        "render",
+        "publish",
+        design,
+        "preview-iso.png",
+        "agent/tmp/output.png",
+        "--source",
+        &second,
+    ]);
+    assert_eq!(
+        fs::read_to_string(project.root.join(preview)).unwrap(),
+        "second render"
+    );
+    project.hw(&["validate"]);
+}
+
+#[test]
+fn validates_broken_latest_and_refuses_symlinked_destination() {
+    let project = Project::new();
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    let latest = project.root.join("mechanical/bracket/latest");
+    fs::remove_file(&latest).unwrap();
+    symlink("versions/v099", &latest).unwrap();
+    bad(run(&project.root, &["validate"]), "versions/v099");
+    symlink(project.temp.path(), project.root.join("electrical")).unwrap();
+    bad(
+        run(&project.root, &["design", "new", "electrical", "board"]),
+        "expected a directory",
+    );
+    assert!(!project.temp.path().join("board").exists());
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    good(
+        Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn restores_links_firmware_git_history_and_work_in_progress() {
+    let project = Project::new();
+    project.hw(&["design", "new", "electrical", "board"]);
+    project.hw(&["variant", "new", "electrical/board", "sensor"]);
+    project.file("electrical/board/latest/board.kicad_pcb", "board");
+    project.file("firmware/controller/boot.c", "initial");
+    let repo = project.root.join("firmware/controller");
+    git(&repo, &["init", "--object-format=sha1"]);
+    git(&repo, &["add", "boot.c"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "initial",
+        ],
+    );
+    let commit = git(&repo, &["rev-parse", "HEAD"]);
+    project.hw(&[
+        "deps",
+        "set",
+        "electrical/board",
+        "--firmware",
+        "firmware/controller",
+    ]);
+    bad(
+        run(&project.root, &["version", "freeze", "electrical/board"]),
+        "firmware needs a commit",
+    );
+    project.hw(&[
+        "deps",
+        "set",
+        "electrical/board",
+        "--firmware",
+        &format!("firmware/controller@{commit}"),
+    ]);
+    project.hw(&["version", "freeze", "electrical/board"]);
+    project.file("firmware/controller/boot.c", "work in progress");
+    project.file("firmware/controller/note.txt", "untracked");
+    project.file("firmware/controller/.env", "SECRET=value");
+    project.file("agent/handoff.md", "Drawings deferred until fit check");
+    project.file("agent/tmp/log.txt", "disposable");
+    let archive = project.temp.path().join("bench.zip");
+    project.hw(&["export", archive.to_str().unwrap()]);
+    let restored = project.temp.path().join("restored");
+    project.hw(&[
+        "restore",
+        archive.to_str().unwrap(),
+        restored.to_str().unwrap(),
+    ]);
+    good(run(&restored, &["validate"]));
+    assert_eq!(
+        fs::read_link(restored.join("electrical/board/latest")).unwrap(),
+        Path::new("versions/v001")
+    );
+    assert_eq!(
+        fs::read_link(restored.join("electrical/board/variants/sensor/latest")).unwrap(),
+        Path::new("versions/v001")
+    );
+    assert_eq!(
+        fs::read_to_string(restored.join("agent/handoff.md")).unwrap(),
+        "Drawings deferred until fit check"
+    );
+    assert_eq!(
+        fs::read_to_string(restored.join("firmware/controller/boot.c")).unwrap(),
+        "work in progress"
+    );
+    assert_eq!(
+        fs::read_to_string(restored.join("firmware/controller/note.txt")).unwrap(),
+        "untracked"
+    );
+    assert_eq!(
+        git(
+            &restored.join("firmware/controller"),
+            &["rev-parse", "HEAD"]
+        ),
+        commit
+    );
+    assert!(!restored.join("firmware/controller/.env").exists());
+    assert!(!restored.join("agent/tmp/log.txt").exists());
+    assert_eq!(
+        restored
+            .join("electrical/board/latest/board.kicad_pcb")
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o222,
+        0
+    );
+    bad(
+        run(
+            &project.root,
+            &[
+                "restore",
+                archive.to_str().unwrap(),
+                restored.to_str().unwrap(),
+            ],
+        ),
+        "already exists",
+    );
+}
+
+#[test]
+fn restores_a_normally_extracted_bundle_and_rejects_modified_file_bytes() {
+    let project = Project::new();
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    project.file("mechanical/bracket/latest/bracket.sc", "native file");
+    project.hw(&["deps", "set", "mechanical/bracket"]);
+    project.hw(&["version", "freeze", "mechanical/bracket"]);
+    let archive = project.temp.path().join("project.zip");
+    project.hw(&["export", archive.to_str().unwrap()]);
+    let extracted = project.temp.path().join("extracted");
+    zip::ZipArchive::new(fs::File::open(archive).unwrap())
+        .unwrap()
+        .extract(&extracted)
+        .unwrap();
+    assert!(extracted.join("RESTORE.md").is_file());
+    assert!(extracted.join("toolchain.json").is_file());
+    assert!(!extracted.join("project/mechanical/bracket/latest").exists());
+    let restored = project.temp.path().join("restored");
+    project.hw(&[
+        "restore",
+        extracted.to_str().unwrap(),
+        restored.to_str().unwrap(),
+    ]);
+    good(run(&restored, &["validate"]));
+    assert_eq!(
+        fs::read_to_string(restored.join("mechanical/bracket/latest/bracket.sc")).unwrap(),
+        "native file"
+    );
+    fs::write(
+        extracted.join("project/mechanical/bracket/versions/v001/bracket.sc"),
+        "incorrect bytes",
+    )
+    .unwrap();
+    let rejected = project.temp.path().join("rejected");
+    bad(
+        run(
+            &project.root,
+            &[
+                "restore",
+                extracted.to_str().unwrap(),
+                rejected.to_str().unwrap(),
+            ],
+        ),
+        "checksum mismatch",
+    );
+    assert!(!rejected.exists());
+}
