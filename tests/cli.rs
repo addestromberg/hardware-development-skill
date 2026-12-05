@@ -407,7 +407,9 @@ fn restores_a_normally_extracted_bundle_and_rejects_modified_file_bytes() {
         .unwrap()
         .extract(&extracted)
         .unwrap();
-    assert!(extracted.join("RESTORE.md").is_file());
+    assert!(fs::read_to_string(extracted.join("RESTORE.md"))
+        .unwrap()
+        .contains("hw skills install"));
     assert!(extracted.join("toolchain.json").is_file());
     assert!(!extracted.join("project/mechanical/bracket/latest").exists());
     let restored = project.temp.path().join("restored");
@@ -439,4 +441,31 @@ fn restores_a_normally_extracted_bundle_and_rejects_modified_file_bytes() {
         "checksum mismatch",
     );
     assert!(!rejected.exists());
+}
+
+#[test]
+fn installs_bundled_codex_skill_from_a_nested_directory_and_preserves_edits() {
+    let project = Project::new();
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    let nested = project.root.join("mechanical/bracket/latest");
+    good(run(&nested, &["skills", "install"]));
+    let skill_dir = project.root.join(".agents/skills/hw-workspace");
+    let manifest = skill_dir.join("SKILL.md");
+    assert_eq!(
+        fs::read_to_string(&manifest).unwrap(),
+        include_str!("../skills/hw-workspace/SKILL.md")
+    );
+    assert_eq!(
+        fs::read_to_string(skill_dir.join("project-agents.md")).unwrap(),
+        include_str!("../skills/hw-workspace/project-agents.md")
+    );
+    assert!(project
+        .hw(&["skills", "install"])
+        .contains("Already installed"));
+    fs::write(&manifest, "local notes").unwrap();
+    bad(
+        run(&project.root, &["skills", "install"]),
+        "differs from the bundled skill",
+    );
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), "local notes");
 }

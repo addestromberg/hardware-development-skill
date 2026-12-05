@@ -162,7 +162,7 @@ fn restore_guide(workspace: &str) -> String {
 2. Read `toolchain.json` for the detected development tools, versions and official installation sources. Read `project/agent/toolchain.md` if present for project-specific tools, build settings and prerequisites. Check what is installed, and install the needed tools. GPU drivers and credentials must be supplied by the new host. Configure firmware remotes again if needed.
 3. Install `hw` from the hardware-development-skill repository if it is missing. The detected `hw` version is in `toolchain.json`.
 4. Run `hw restore . ../restored-project` to verify the files, recreate relative symbolic links, restore filesystem permissions and check the workspace. A ZIP can also be passed directly as the source. Pick a new destination directory.
-5. Open the restored project and read `AGENTS.md`, `README.md` and `agent/handoff.md` if present. Review `hw status` and `hw validate` and continue the recorded next task. Resolve tool, credential or project validation issues that affect that task.
+5. Run `hw skills install` in the restored project to make the bundled `hw-workspace` skill available to Codex. Open the project and read `AGENTS.md`, `README.md` and `agent/handoff.md` if present. Review `hw status` and `hw validate` and continue the recorded next task. Resolve tool, credential or project validation issues that affect that task.
 "#
     )
 }

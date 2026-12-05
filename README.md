@@ -12,11 +12,14 @@ Build the CLI with stable Rust on a Unix host with relative symbolic links. The 
 cargo install --locked --path .
 hw init my-project
 cd my-project
+hw skills install
 hw design new mechanical mirror-assembly
 hw status
 ```
 
-Point Codex to [the `hw-workspace` skill](skills/hw-workspace/SKILL.md) when working in a project. The generated `AGENTS.md` includes the rules for native dependency checks, renders, and intentional revision changes.
+`hw skills install` copies the bundled [hw-workspace skill](skills/hw-workspace/SKILL.md) to `.agents/skills/` in the workspace. Use `hw skills install --user` to make it available across your projects through `~/.agents/skills/`. The command runs offline. Repeating an install with the same files succeeds, and an existing customized copy stays intact. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
+
+Open the project in Codex and invoke `$hw-workspace`. The generated `AGENTS.md` includes the rules for native dependency checks, renders, and intentional revision changes.
 
 ## Workspace specification
 

@@ -3,6 +3,7 @@ compile_error!("hw currently requires a Unix filesystem with relative symbolic l
 
 mod bundle;
 mod files;
+mod skills;
 mod workspace;
 
 use anyhow::{bail, Context, Result};
@@ -22,6 +23,11 @@ struct Cli {
 enum Operation {
     /// Create a workspace with README.md and AGENTS.md.
     Init { project: PathBuf },
+    /// Install Codex skills bundled with this binary.
+    Skills {
+        #[command(subcommand)]
+        command: Skills,
+    },
     /// Manage mechanical or electrical designs.
     Design {
         #[command(subcommand)]
@@ -68,6 +74,15 @@ enum Operation {
     Output {
         #[command(subcommand)]
         command: Generated,
+    },
+}
+
+#[derive(Subcommand)]
+enum Skills {
+    /// Install the bundled skill for this workspace, or for your user account.
+    Install {
+        #[arg(long, help = "Install to ~/.agents/skills for all projects")]
+        user: bool,
     },
 }
 
@@ -176,6 +191,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::FAILURE
             });
+        }
+        Operation::Skills {
+            command: Skills::Install { user },
+        } => {
+            skills::install(user)?;
+            return Ok(ExitCode::SUCCESS);
         }
         other => other,
     };
@@ -293,7 +314,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             workspace.retire_output(&design, &filename)?;
             println!("Retired {}", filename.display());
         }
-        Operation::Init { .. } | Operation::Restore { .. } => unreachable!(),
+        Operation::Init { .. } | Operation::Restore { .. } | Operation::Skills { .. } => {
+            unreachable!()
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
