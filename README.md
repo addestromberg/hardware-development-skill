@@ -71,14 +71,16 @@ Validation must flag missing, stale, and broken dependency records. An edit that
 
 Firmware uses Git for its own development history. Mechanical and electrical designs use `hw` filesystem revisions. One firmware repository can serve several electrical designs or revisions.
 
-**Proposed CLI integration.** When a hardware revision needs to identify matching firmware, let it reference the firmware repository by its workspace-relative path and the full Git commit ID. `hw status` shows the recorded association, and `hw validate` checks that the commit is available in that local repository. Git is needed only for these checks. Firmware development continues with ordinary Git commands. The hardware freeze leaves the firmware working tree alone.
+**Proposed freeze rule.** A board revision that declares a firmware dependency can freeze once it has an explicit, locally verifiable firmware commit. Record the repository's workspace-relative path and the full Git commit ID in the board's frozen revision metadata under `agent/`. A board without a firmware dependency can freeze on its own. An editable board can declare a firmware dependency before its commit is chosen.
+
+`hw status` shows the pinned commit, and `hw validate` checks that the commit exists in the named repository and that the pin agrees with the frozen revision record. Advancing a firmware branch leaves the pin intact. The CLI uses local Git queries for verification. The firmware repository keeps its own working tree and history.
 
 ## Architecture interview
 
 | Decision | Question to resolve |
 | --- | --- |
 | Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
-| Firmware association | When a hardware revision has linked firmware, should freezing require a specific Git commit or allow the association to be recorded later? |
+| Firmware association | Confirm the proposed rule that a board declaring a firmware dependency must pin a commit before freezing. |
 | Generated output freshness | Which outputs should the CLI track, and should it report, quarantine, or remove stale deliverables when sources change? |
 | Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
 | Application and platform support | Which operating systems and mechanical authoring applications must work for the first release? Which sample design should exercise external parts and symbolic links? |
@@ -98,5 +100,6 @@ Firmware uses Git for its own development history. Mechanical and electrical des
 - A workspace with no Git metadata can create, freeze, clone and validate a revision. Validation detects a frozen file that changes even if the filesystem permissions have been reset.
 - Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
 - A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
+- Under the proposed firmware rule, a board with a declared firmware dependency can freeze only with a valid local commit. Its firmware pin survives a branch change and validation reports a missing commit.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
 - The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
