@@ -4,13 +4,23 @@ A small CLI tool and skills for structuring directory and file based hardware de
 
 `hw` is a Rust CLI for personal engineering, DIY electronics, mechanical design and prototyping. Projects stay browsable with ordinary file tools and editable in their native engineering applications.
 
-## Get started
+## Install on a Linux devbox
 
-For a published version, download the Linux archive matching `uname -m` from [GitHub Releases](https://github.com/addestromberg/hardware-development-skill/releases). Extract it and put `hw` on your `PATH`. The `x86_64` and `aarch64` archives contain standalone binaries. You can also build from a checkout with stable Rust on a Unix host with relative symbolic links.
+Download the v0.1.0 archive matching `uname -m` and `SHA256SUMS` from the release. The archives contain standalone Linux binaries for x86-64 and ARM64. [v0.1.0 release](https://github.com/addestromberg/hardware-development-skill/releases/tag/v0.1.0)
 
 ```bash
-cargo install --locked --path .
-hw prereq
+sha256sum --check --ignore-missing SHA256SUMS &&
+  tar -xzf "hw-v0.1.0-linux-$(uname -m).tar.gz" hw &&
+  install -D -m 755 hw ~/.local/bin/hw
+```
+
+With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the inventory to set up Codex and the native tools that the project needs. For a build from a source checkout, use stable Rust and run `cargo install --locked --path .`.
+
+## Start or restore a project
+
+For a new project:
+
+```bash
 hw init my-project
 cd my-project
 hw skills install
@@ -18,9 +28,18 @@ hw design new mechanical mirror-assembly
 hw status
 ```
 
-`hw skills install` copies the bundled [hw-workspace skill](skills/hw-workspace/SKILL.md) to `.agents/skills/` in the workspace. Use `hw skills install --user` to make it available across your projects through `~/.agents/skills/`. The command runs offline. Repeating an install with the same files succeeds, and an existing customized copy stays intact. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
+Open the project in Codex and invoke the [`$hw-workspace` skill](skills/hw-workspace/SKILL.md). The generated `AGENTS.md` records the rules for checking references, replacing renders and making deliberate revisions.
 
-Open the project in Codex and invoke `$hw-workspace`. The generated `AGENTS.md` includes the rules for native dependency checks, renders, and intentional revision changes.
+To continue an existing project, extract its ZIP and ask Codex to restore the project using `RESTORE.md` and `toolchain.json`. You can also restore directly from the ZIP:
+
+```bash
+hw restore my-project.zip my-project
+cd my-project
+hw skills install
+hw validate
+```
+
+`hw skills install` copies the bundled skill to the workspace's `.agents/skills/` directory. Use `hw skills install --user` to install it once for all your projects. An identical install is safe to repeat and modified copies stay intact. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
 
 ## Workspace specification
 
@@ -156,4 +175,4 @@ The headless Linux smoke run used SolidCraft 0.55.0, KiCad 9.0.2 and Blender 4.3
 
 ## Releases
 
-Set the version in `Cargo.toml` and update `Cargo.lock`, then push a matching `v` tag from the commit to release. The release workflow tests the CLI and builds static Linux binaries for x86_64 and aarch64. GitHub publishes the archives and `SHA256SUMS` after both builds pass.
+Set the version in `Cargo.toml` and update `Cargo.lock`, then push a matching tag such as `v0.1.0` from the release commit. The release workflow tests the CLI and builds static Linux binaries for x86_64 and aarch64. GitHub publishes the archives and `SHA256SUMS` after both builds pass.
