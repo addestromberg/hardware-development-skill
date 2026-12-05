@@ -55,12 +55,20 @@ hw archive mechanical/mirror-assembly
 
 `hw-workspace` comes first. `hw-mechanical`, `hw-electrical`, `hw-validation` and `hw-documentation` follow once the workspace workflow has been tested with real designs. Each skill follows this specification and is independently usable. The project has no database, web application, required MCP service, or enterprise lifecycle system.
 
+## Dependency verification
+
+Keep a small record under `agent/` for each revision that uses shared components. Record the pinned, workspace-relative targets. The native design is the source for what it actually references. `hw-workspace` must instruct agents to inspect the native references, update the record in the same task as the design edit, and run `hw validate` before marking the task complete.
+
+Validation must flag missing, stale, and broken dependency records. An edit that leaves the record out of sync must invalidate the previous check. When references need to be inspected in the native application, refresh the record only after that inspection.
+
+**Proposed freshness check.** Store a fingerprint of the native source files that were checked. If a checked file changes or the source file set changes, ask the agent to recheck the native references before refreshing the fingerprint. A design with dependency-bearing native files and no shared components can record an empty dependency list so validation can distinguish a checked design from one that still needs a check.
+
 ## Architecture interview
 
 | Decision | Question to resolve |
 | --- | --- |
-| Dependency verification | Where does `hw validate` get the concrete file references it can verify, and which references require checks in the authoring application? |
 | Revision integrity | Should protection rely on the CLI leaving historical files untouched, or should validation also detect edits made outside the CLI? |
+| Component pins | When does a component revision become immutable enough for a historical assembly to depend on it? |
 | Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
 | Generated output freshness | Which outputs should the CLI track, and should it report, quarantine, or remove stale deliverables when sources change? |
 | Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
@@ -79,5 +87,6 @@ hw archive mechanical/mirror-assembly
 - A deliberate revision updates `latest` and preserves the outgoing revision. Routine edits keep the version number. Failed operations preserve the previous active design and its contents.
 - A variant coexists with the original design. A historical assembly continues to open against its pinned component version when the component advances.
 - Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
+- A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
 - The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
