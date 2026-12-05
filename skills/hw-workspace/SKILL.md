@@ -7,6 +7,12 @@ description: Initialize, edit, validate, freeze, export, or restore a filesystem
 
 Run `hw` inside the project. Read the project's `AGENTS.md` and `README.md` first. For an extracted continuation bundle, follow `RESTORE.md`. Run `hw status` and `hw validate` to see the active revisions and anything that needs attention.
 
+## Use the project toolchain
+
+Use SolidCraft for mechanical authoring, assembly edits, review snapshots and dimensioned drawings. The default headless tool is `solidcraft-cli` and the native format is `.sc`. Use the configured SolidCraft MCP for these tasks when the project chooses it. Use KiCad for electrical designs and Blender EEVEE for finished product shots.
+
+If SolidCraft is missing or fails a required operation, run `hw prereq` and explain the blocker. Get the user's direction before switching CAD applications or converting a native design to a different authoring format. Follow an explicit project toolchain choice for existing designs.
+
 ## Edit, verify, and preserve
 
 1. Open the editable `latest` revision. Keep routine edits in this revision. A human must decide when to freeze or make another revision. Run `hw version freeze <design>` or `hw version new <design>` at their direction.

@@ -39,7 +39,7 @@ hw skills install
 hw validate
 ```
 
-`hw skills install` copies the bundled skill to the workspace's `.agents/skills/` directory. Use `hw skills install --user` to install it once for all your projects. An identical install is safe to repeat and modified copies stay intact. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
+`hw skills install` copies the bundled skill to the workspace's `.agents/skills/` directory. Use `hw skills install --user` to install it once for all your projects. An identical install is safe to repeat. The installer upgrades stock v0.1.0 skill files and preserves modified copies. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
 
 ## Workspace specification
 
@@ -131,7 +131,7 @@ Run `hw prereq` on a new devbox, including before creating or restoring a projec
 
 The inventory includes Codex, SolidCraft, KiCad, Blender, Git, and optional simulation tools such as ngspice, OpenFOAM and CalculiX. Its optional MCP entries report whether Codex has a matching server configured or disabled. Check connectivity and native tool behavior separately. Use the local CLI workflow whenever that is sufficient. Keep any project-specific packages, version pins and solver integrations in `agent/toolchain.md`; exports carry that file alongside the detected `toolchain.json`.
 
-Codex, SolidCraft, KiCad and Blender run on a headless development box. The review outputs should be directly readable from a laptop or mobile device. Verify headless SolidCraft preview and drawing export, KiCad file and manufacturing workflows, and Blender EEVEE on the actual Blender build, GPU and driver combination. EEVEE uses the GPU for rendering. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
+Codex, SolidCraft, KiCad and Blender run on a headless development box. The default authoring tools are SolidCraft for mechanical CAD and KiCad for electrical CAD. The agent reports tooling blockers and gets your direction before changing CAD applications or native formats. The review outputs should be directly readable from a laptop or mobile device. Verify headless SolidCraft preview and drawing export, KiCad file and manufacturing workflows, and Blender EEVEE on the actual Blender build, GPU and driver combination. EEVEE uses the GPU for rendering. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
 
 The validation workflow should accommodate SPICE, CFD and FEM tools as needed. Keep solver working files and reproducibility data under `agent/` and publish readable results and charts relevant to the design.
 

@@ -2,6 +2,7 @@
 
 Use `hw-workspace` and `hw` from this project. For a continuation bundle, begin with its `RESTORE.md`.
 
+- Use SolidCraft for mechanical CAD and drawings, KiCad for electrical CAD, and Blender EEVEE for product shots. Run `hw prereq` if a tool is missing. Get the human's direction before switching CAD applications or native formats.
 - Work in the editable revision that `latest` points to. Freeze or create a revision only when the human requests it. Preserve frozen revisions and pin shared components to exact frozen revision paths for a freeze.
 - Inspect native references as part of each design edit. Run `hw deps set` for the revision with the checked workspace-relative dependencies, including an empty list when there are none. Run `hw validate` before marking the task complete.
 - Refresh affected previews after each mechanical edit. Remove stale managed renders with scoped `hw clean --apply`, capture `hw render source` before rendering, stage images under `agent/`, then publish at stable filenames with `hw render publish`. Report failed renders.

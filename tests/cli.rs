@@ -462,10 +462,12 @@ fn installs_bundled_codex_skill_from_a_nested_directory_and_preserves_edits() {
     good(run(&nested, &["skills", "install"]));
     let skill_dir = project.root.join(".agents/skills/hw-workspace");
     let manifest = skill_dir.join("SKILL.md");
-    assert_eq!(
-        fs::read_to_string(&manifest).unwrap(),
-        include_str!("../skills/hw-workspace/SKILL.md")
-    );
+    let installed = fs::read_to_string(&manifest).unwrap();
+    assert_eq!(installed, include_str!("../skills/hw-workspace/SKILL.md"));
+    assert!(installed.contains("Use SolidCraft for mechanical authoring"));
+    assert!(fs::read_to_string(project.root.join("AGENTS.md"))
+        .unwrap()
+        .contains("Use SolidCraft for mechanical CAD and drawings"));
     assert_eq!(
         fs::read_to_string(skill_dir.join("project-agents.md")).unwrap(),
         include_str!("../skills/hw-workspace/project-agents.md")
