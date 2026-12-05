@@ -1,2 +1,83 @@
-# hardware-development-skill
+# Hardware Development Skill
+
 A small CLI tool and skills for structuring directory and file based hardware design and development projects.
+
+This draft covers personal engineering, DIY electronics, mechanical design and prototyping. Projects stay browsable with ordinary file tools and editable in their native engineering applications. The architecture decisions below are open for discussion.
+
+## Workspace specification
+
+Projects have a root `README.md` and `AGENTS.md`. Create the other root directories as work calls for them.
+
+| Path | Contents |
+| --- | --- |
+| `mechanical/` | Native mechanical designs, assemblies and parts |
+| `electrical/` | Native KiCad projects, schematics, boards and supporting design files |
+| `firmware/` | Firmware source and build instructions |
+| `documentation/` | Project planning, requirements, specifications, architecture, assembly instructions and test reports |
+| `agent/` | ADRs, working context, task state, tool metadata, raw engineering data, logs, caches and temporary files |
+
+Mechanical and electrical designs use the same revision layout. This example shows folders created for files the design actually uses.
+
+```text
+mechanical/mirror-assembly/
+├── latest -> versions/v003
+├── versions/
+│   ├── v001/
+│   ├── v002/
+│   └── v003/
+│       ├── assembly.solidcraft
+│       ├── parts/
+│       ├── renders/
+│       ├── simulations/
+│       └── documentation/
+└── variants/
+```
+
+- `latest` is a relative symbolic link to the active directory under `versions/`. Normal work edits that active version. A deliberate revision advances `latest` and makes the outgoing version historical and immutable.
+- Variants coexist with the primary design. Shared components can have their own revisions. Historical designs reference explicit component versions, including any transitive workspace dependencies needed to open them. Verify how each supported authoring application resolves paths from `latest` and from the physical revision directory.
+- Keep native engineering files and current deliverables together. Depending on the design, deliverables include renders, drawings, simulation reports, charts, manufacturing outputs and design documentation. Use stable filenames and replace regenerated equivalents. Invalidate or remove generated deliverables when their sources change.
+- Keep raw simulation output and other working artifacts under `agent/`. Retain raw data needed to reproduce results. Put readable simulation reports with the design and include assumptions, units, boundary conditions, results, conclusions and visualizations where helpful.
+
+## CLI and skills
+
+The initial Python CLI should use the standard library where practical.
+
+```bash
+hw init my-project
+hw design new mechanical mirror-assembly
+hw version new mechanical/mirror-assembly
+hw variant new mechanical/mirror-assembly short-arm
+hw status
+hw validate
+hw clean --dry-run
+hw archive mechanical/mirror-assembly
+```
+
+`hw-workspace` comes first. `hw-mechanical`, `hw-electrical`, `hw-validation` and `hw-documentation` follow once the workspace workflow has been tested with real designs. Each skill follows this specification and is independently usable. The project has no database, web application, required MCP service, or enterprise lifecycle system.
+
+## Architecture interview
+
+| Decision | Question to resolve |
+| --- | --- |
+| Dependency verification | Where does `hw validate` get the concrete file references it can verify, and which references require checks in the authoring application? |
+| Revision integrity | Should protection rely on the CLI leaving historical files untouched, or should validation also detect edits made outside the CLI? |
+| Variants and shared components | Where do shared components live, do variants start as copies, and how should a variant preserve relative native references after moving to a deeper path? |
+| Generated output freshness | Which outputs should the CLI track, and should it report, quarantine, or remove stale deliverables when sources change? |
+| Archive semantics | Does archiving mark a design in place or relocate it? How does that affect historical references to it? |
+| Application and platform support | Which operating systems and mechanical authoring applications must work for the first release? Which sample design should exercise external parts and symbolic links? |
+
+## Proposed roadmap
+
+1. Agree on the architecture and choose a mechanical application and operating system for the first compatibility check. Use minimal projects to test opening and saving through `latest`, relative dependency resolution, and opening an older pinned revision.
+2. Implement `hw-workspace` and the Python CLI against the agreed filesystem contract. Cover normal commands, validation, failure recovery and preservation of historical data with automated tests.
+3. Walk through one representative mechanical project with an external part and one KiCad project with project-relative dependencies and manufacturing outputs. Record observed compatibility and resolve workflow blockers before expanding the other skills.
+
+## Proposed acceptance criteria
+
+- A person can open any design's `latest` directory and immediately find the current engineering files and deliverables. Superseded outputs and agent working files stay out of that view.
+- Initialization and design creation produce the agreed layout with no unused folders. A workspace can be moved to another parent directory and its `latest` links remain usable.
+- A deliberate revision updates `latest` and preserves the outgoing revision. Routine edits keep the version number. Failed operations preserve the previous active design and its contents.
+- A variant coexists with the original design. A historical assembly continues to open against its pinned component version when the component advances.
+- Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
+- Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
+- The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
