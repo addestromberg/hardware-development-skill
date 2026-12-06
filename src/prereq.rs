@@ -32,12 +32,20 @@ const SOFTWARE: &[Software] = &[
         detail: "Use the CLI for snapshots, drawings and mechanical work on a headless devbox.",
     },
     Software {
-        name: "KiCad",
+        name: "PCBCraft",
         scope: "electrical",
+        probes: &[("pcbcraft-cli", &["--version"])],
+        tested_version: Some("0.2.0"),
+        source: "https://github.com/tangency-labs/pcbcraft/releases",
+        detail: "Default for new PCB projects. Save the editable project as a folder for text diffs.",
+    },
+    Software {
+        name: "KiCad",
+        scope: "existing KiCad designs",
         probes: &[("kicad-cli", &["version"])],
         tested_version: Some("9.0.2"),
         source: "https://www.kicad.org/download/linux/",
-        detail: "Use the native CLI for schematic, board and manufacturing checks.",
+        detail: "Use the native CLI for existing KiCad projects and interchange checks.",
     },
     Software {
         name: "Blender",
@@ -54,6 +62,14 @@ const SOFTWARE: &[Software] = &[
         tested_version: None,
         source: "https://git-scm.com/downloads",
         detail: "Used to check firmware commit pins and preserve firmware history.",
+    },
+    Software {
+        name: "FieldCraft",
+        scope: "structural, thermal and CFD simulation",
+        probes: &[("fieldcraft-cli", &["--version"])],
+        tested_version: Some("0.9.1"),
+        source: "https://github.com/tangency-labs/fieldcraft/releases",
+        detail: "Preferred for supported simulation cases. Keep the replayable JSON commands and case inputs.",
     },
     Software {
         name: "ngspice",
@@ -73,7 +89,7 @@ const SOFTWARE: &[Software] = &[
         ],
         tested_version: None,
         source: "https://openfoam.org/download/",
-        detail: "Load the solver's environment before checking its commands on PATH.",
+        detail: "Use when the project needs an OpenFOAM solver. Load its environment before checking PATH.",
     },
     Software {
         name: "CalculiX",
@@ -81,7 +97,7 @@ const SOFTWARE: &[Software] = &[
         probes: &[("ccx", &["-v"])],
         tested_version: None,
         source: "https://www.dhondt.de/",
-        detail: "Install when the project uses CalculiX for finite-element analysis.",
+        detail: "Use when the project specifies CalculiX for finite-element analysis.",
     },
 ];
 
@@ -134,6 +150,12 @@ const MCP: &[Mcp] = &[
         detail: "Vendor server bundled with SolidCraft. Headless registration: codex mcp add solidcraft -- solidcraft-cli mcp --headless",
     },
     Mcp {
+        name: "PCBCraft MCP",
+        aliases: &["pcbcraft", "pcbcraft-mcp"],
+        source: "https://github.com/tangency-labs/pcbcraft/blob/v0.2.0/docs/mcp.md",
+        detail: "Vendor server bundled with PCBCraft. Headless registration: codex mcp add pcbcraft -- pcbcraft-cli mcp",
+    },
+    Mcp {
         name: "KiCad MCP",
         aliases: &["kicad", "kicad-mcp", "kicad-mcp-server"],
         source: "https://github.com/Seeed-Studio/kicad-mcp-server",
@@ -144,6 +166,12 @@ const MCP: &[Mcp] = &[
         aliases: &["blender", "blender-mcp", "dcc-mcp-blender"],
         source: "https://github.com/dcc-mcp/dcc-mcp-blender",
         detail: "Optional community server. Follow the headless bootstrap instructions if using a devbox.",
+    },
+    Mcp {
+        name: "FieldCraft MCP",
+        aliases: &["fieldcraft", "fieldcraft-mcp"],
+        source: "https://github.com/tangency-labs/fieldcraft/blob/v0.9.1/docs/mcp.md",
+        detail: "Vendor server bundled with FieldCraft. Headless registration: codex mcp add fieldcraft -- fieldcraft-cli mcp --headless",
     },
     Mcp {
         name: "ngspice MCP",

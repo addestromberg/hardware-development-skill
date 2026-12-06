@@ -122,6 +122,28 @@ fn sorted_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+fn json_format(path: &Path) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct NativeFormat {
+        format: String,
+    }
+
+    let reader = io::BufReader::new(File::open(path)?);
+    let parsed = serde_json::from_reader::<_, NativeFormat>(reader);
+    match parsed {
+        Ok(value) => Ok(Some(value.format)),
+        Err(error) if error.is_io() => Err(error.into()),
+        Err(_) => Ok(None),
+    }
+}
+
+pub(crate) fn project_agents() -> String {
+    format!(
+        "{MARKER}\n{}",
+        include_str!("../skills/hw-workspace/project-agents.md")
+    )
+}
+
 fn optional_file(root: &Path, relative: &Path) -> Result<Option<PathBuf>> {
     let mut current = root.to_path_buf();
     for component in files::relative(relative)?.components() {
@@ -151,13 +173,7 @@ pub fn init(path: &Path) -> Result<()> {
     }
     let stage = tempfile::tempdir_in(parent)?;
     fs::write(stage.path().join("README.md"), format!("# {name}\n"))?;
-    fs::write(
-        stage.path().join("AGENTS.md"),
-        format!(
-            "{MARKER}\n{}",
-            include_str!("../skills/hw-workspace/project-agents.md")
-        ),
-    )?;
+    fs::write(stage.path().join("AGENTS.md"), project_agents())?;
     fs::rename(stage.path(), path)?;
     Ok(())
 }
@@ -390,28 +406,57 @@ impl Workspace {
     }
 
     fn sources(&self, rev: &Revision, extra: &[PathBuf]) -> Result<(String, bool)> {
+        let deliverables = [
+            "renders",
+            "drawings",
+            "documentation",
+            "simulations",
+            "manufacturing",
+            "exports",
+        ];
+        let entries = files::entries(&rev.path, &|p| {
+            p.components().count() == 1 && deliverables.iter().any(|d| p == Path::new(d))
+        })?;
+
         let mut inputs = BTreeSet::new();
-        for entry in files::entries(&rev.path, &|p| {
-            p.components().count() == 1
-                && [
-                    "renders",
-                    "drawings",
-                    "documentation",
-                    "simulations",
-                    "manufacturing",
-                    "exports",
-                ]
-                .iter()
-                .any(|d| p == Path::new(d))
-        })? {
-            if entry
+        let mut pcb_projects = Vec::new();
+        for entry in &entries {
+            if !entry.metadata.is_file()
+                || !entry
+                    .path
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+            {
+                continue;
+            }
+            if let Some(format) = json_format(&rev.path.join(&entry.path))? {
+                if format.starts_with("solidcraft/") {
+                    inputs.insert(entry.path.clone());
+                } else if format.starts_with("pcbcraft-project/")
+                    && entry.path.file_name().is_some_and(|s| s == "project.json")
+                {
+                    inputs.insert(entry.path.clone());
+                    pcb_projects.push(entry.path.parent().unwrap().to_path_buf());
+                }
+            }
+        }
+
+        for entry in entries {
+            if entry.metadata.is_dir() {
+                continue;
+            }
+            let native = entry
                 .path
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|ext| {
                     matches!(
                         ext.to_ascii_lowercase().as_str(),
-                        "sc" | "solidcraft"
+                        "sc" | "scprt"
+                            | "scasm"
+                            | "solidcraft"
+                            | "pc"
+                            | "fieldcraft"
                             | "kicad_pcb"
                             | "kicad_pro"
                             | "kicad_sch"
@@ -425,9 +470,28 @@ impl Workspace {
                             | "sldprt"
                             | "sldasm"
                     )
+                });
+            let pcb_document = pcb_projects.iter().any(|parent| {
+                entry.path.strip_prefix(parent).is_ok_and(|rel| {
+                    let top = rel.iter().next().and_then(|part| part.to_str());
+                    match top {
+                        Some("sheets" | "library") => rel
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("json")),
+                        Some("boards") => {
+                            rel.components().count() == 3
+                                && rel
+                                    .file_name()
+                                    .is_some_and(|n| n == "board.json" || n == "instances.json")
+                        }
+                        Some("assets") => !rel.file_name().is_some_and(|n| {
+                            n == ".DS_Store" || n == "Thumbs.db" || n == "desktop.ini"
+                        }),
+                        _ => false,
+                    }
                 })
-                && !entry.metadata.is_dir()
-            {
+            });
+            if native || pcb_document {
                 inputs.insert(entry.path);
             }
         }
@@ -549,21 +613,23 @@ impl Workspace {
         require_frozen: bool,
         visited: &mut BTreeSet<PathBuf>,
     ) -> Result<()> {
-        let extra = record
-            .dependency_check
-            .as_ref()
-            .map(|d| d.extra_inputs.as_slice())
-            .unwrap_or(&[]);
-        let (current, has_sources) = self.sources(rev, extra)?;
-        let Some(check) = &record.dependency_check else {
-            if has_sources {
-                bail!("unchecked native references; inspect them and run hw deps set");
+        let check = record.dependency_check.as_ref();
+        // Frozen revisions have already been checked against the sealed tree and record.
+        // Keep their source check valid when a newer hw recognizes additional file formats.
+        if record.frozen.is_none() {
+            let extra = check.map(|d| d.extra_inputs.as_slice()).unwrap_or(&[]);
+            let (current, has_sources) = self.sources(rev, extra)?;
+            match check {
+                Some(check) if current != check.source => {
+                    bail!("stale dependency check; inspect native references and run hw deps set");
+                }
+                None if has_sources => {
+                    bail!("unchecked native references; inspect them and run hw deps set");
+                }
+                _ => {}
             }
-            return Ok(());
-        };
-        if current != check.source {
-            bail!("stale dependency check; inspect native references and run hw deps set");
         }
+        let Some(check) = check else { return Ok(()) };
         for path in &check.targets {
             let (design, dep) = self.component(path)?;
             if dep.path == rev.path {
@@ -721,7 +787,7 @@ impl Workspace {
     }
 
     fn check_outputs(&self, rev: &Revision, record: &Record) -> Result<()> {
-        if record.outputs.is_empty() {
+        if record.frozen.is_some() || record.outputs.is_empty() {
             return Ok(());
         }
         let current = self.render_digest(rev, record)?;

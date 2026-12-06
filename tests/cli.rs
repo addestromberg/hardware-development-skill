@@ -465,9 +465,12 @@ fn installs_bundled_codex_skill_from_a_nested_directory_and_preserves_edits() {
     let installed = fs::read_to_string(&manifest).unwrap();
     assert_eq!(installed, include_str!("../skills/hw-workspace/SKILL.md"));
     assert!(installed.contains("Use SolidCraft for mechanical authoring"));
-    assert!(fs::read_to_string(project.root.join("AGENTS.md"))
-        .unwrap()
-        .contains("Use SolidCraft for mechanical CAD and drawings"));
+    assert!(installed.contains("Use PCBCraft for new electrical designs"));
+    assert!(installed
+        .contains("Use FieldCraft for supported structural, thermal and fluid simulations"));
+    let agents = fs::read_to_string(project.root.join("AGENTS.md")).unwrap();
+    assert!(agents.contains("Use SolidCraft for mechanical CAD, PCBCraft for new boards"));
+    assert!(agents.contains("FieldCraft for supported structural, thermal and fluid simulations"));
     assert_eq!(
         fs::read_to_string(skill_dir.join("project-agents.md")).unwrap(),
         include_str!("../skills/hw-workspace/project-agents.md")
@@ -491,6 +494,8 @@ fn prereq_reports_versions_missing_tools_and_redacted_mcp_status_outside_a_proje
     for (name, body) in [
         ("blender", "printf '%s\n' 'Blender 4.2.3'"),
         ("kicad-cli", "printf '%s\n' '9.0.2+package1'"),
+        ("pcbcraft-cli", "printf '%s\\n' 'pcbcraft-cli 0.2.0'"),
+        ("fieldcraft-cli", "printf '%s\\n' 'fieldcraft-cli 0.9.1'"),
         (
             "solidcraft-cli",
             "printf '%s\n' 'solidcraft-cli 0.55.0-rc.2'",
@@ -541,6 +546,8 @@ fn prereq_reports_versions_missing_tools_and_redacted_mcp_status_outside_a_proje
     };
     assert_eq!(tool("Blender")["status"], "older_than_tested");
     assert_eq!(tool("SolidCraft")["status"], "older_than_tested");
+    assert_eq!(tool("PCBCraft")["status"], "available");
+    assert_eq!(tool("FieldCraft")["version"], "0.9.1");
     assert_eq!(tool("KiCad")["status"], "available");
     assert_eq!(tool("KiCad")["version"], "9.0.2");
     assert_eq!(tool("Git")["status"], "missing");
@@ -548,5 +555,99 @@ fn prereq_reports_versions_missing_tools_and_redacted_mcp_status_outside_a_proje
     assert_eq!(tool("ngspice")["version"], "44.2");
     assert_eq!(server("SolidCraft MCP")["status"], "configured");
     assert_eq!(server("Blender MCP")["status"], "disabled");
+    assert_eq!(server("PCBCraft MCP")["status"], "not_configured");
+    assert_eq!(server("FieldCraft MCP")["status"], "not_configured");
     assert_eq!(server("KiCad MCP")["status"], "not_configured");
+}
+
+#[test]
+fn validate_tracks_craft_native_json_and_pcbcraft_project_assets() {
+    let project = Project::new();
+    project.hw(&["design", "new", "mechanical", "bracket"]);
+    project.hw(&["design", "new", "electrical", "controller"]);
+    project.file(
+        "mechanical/bracket/latest/part.json",
+        r#"{"format":"solidcraft/78","name":"part"}"#,
+    );
+    project.file(
+        "electrical/controller/latest/pcb/project.json",
+        r#"{"format":"pcbcraft-project/68"}"#,
+    );
+    project.file(
+        "electrical/controller/latest/pcb/boards/board-1/board.json",
+        r#"{"format":"pcbcraft-board/59","tracks":[]}"#,
+    );
+    project.file(
+        "electrical/controller/latest/pcb/sheets/sheet-1.json",
+        r#"{"format":"pcbcraft-sheet/10","name":"Sheet"}"#,
+    );
+
+    bad(
+        run(&project.root, &["validate"]),
+        "unchecked native references",
+    );
+    project.hw(&["deps", "set", "mechanical/bracket"]);
+    project.hw(&["deps", "set", "electrical/controller"]);
+    project.file(
+        "electrical/controller/latest/manufacturing/report.json",
+        "{}",
+    );
+    project.file(
+        "electrical/controller/latest/pcb/boards/board-1/notes.json",
+        "{}",
+    );
+    project.hw(&["validate"]);
+
+    project.file(
+        "electrical/controller/latest/pcb/assets/footprint-geometry.bin",
+        "asset",
+    );
+    bad(
+        run(&project.root, &["validate"]),
+        "electrical/controller v001: stale dependency check",
+    );
+    project.hw(&["deps", "set", "electrical/controller"]);
+    project.file(
+        "electrical/controller/latest/pcb/sheets/sheet-1.json",
+        r#"{"format":"pcbcraft-sheet/10","name":"Edited"}"#,
+    );
+    bad(
+        run(&project.root, &["validate"]),
+        "electrical/controller v001: stale dependency check",
+    );
+    project.hw(&["deps", "set", "electrical/controller"]);
+    project.file(
+        "mechanical/bracket/latest/part.json",
+        r#"{"format":"solidcraft/78","name":"edited part"}"#,
+    );
+    bad(
+        run(&project.root, &["validate"]),
+        "mechanical/bracket v001: stale dependency check",
+    );
+}
+
+#[test]
+fn validate_tracks_packed_pcbcraft_and_fieldcraft_inputs() {
+    let project = Project::new();
+    project.hw(&["design", "new", "electrical", "packed-board"]);
+    project.hw(&["design", "new", "mechanical", "analysis"]);
+    project.file(
+        "electrical/packed-board/latest/main.pc",
+        "packed board fixture",
+    );
+    project.file(
+        "mechanical/analysis/latest/input.fieldcraft",
+        "packed analysis fixture",
+    );
+    bad(
+        run(&project.root, &["validate"]),
+        "electrical/packed-board v001: unchecked native references",
+    );
+    bad(
+        run(&project.root, &["validate"]),
+        "mechanical/analysis v001: unchecked native references",
+    );
+    project.hw(&["deps", "set", "electrical/packed-board"]);
+    project.hw(&["deps", "set", "mechanical/analysis"]);
+    project.hw(&["validate"]);
 }

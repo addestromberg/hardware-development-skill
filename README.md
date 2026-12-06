@@ -14,7 +14,7 @@ sha256sum --check --ignore-missing SHA256SUMS &&
   install -D -m 755 hw ~/.local/bin/hw
 ```
 
-With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the inventory to set up Codex and the native tools that the project needs. For a build from a source checkout, use stable Rust and run `cargo install --locked --path .`.
+With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the inventory to set up Codex and the native tools that the project needs. For the PCBCraft and FieldCraft defaults on the development branch, run `cargo install --locked --path .` from a checkout with stable Rust.
 
 ## Start or restore a project
 
@@ -39,7 +39,7 @@ hw skills install
 hw validate
 ```
 
-`hw skills install` copies the bundled skill to the workspace's `.agents/skills/` directory. Use `hw skills install --user` to install it once for all your projects. An identical install is safe to repeat. The installer upgrades stock v0.1.0 skill files and preserves modified copies. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
+`hw skills install` copies the bundled skill to the workspace's `.agents/skills/` directory. Use `hw skills install --user` to install it once for all your projects. An identical install is safe to repeat. The installer refreshes stock skill files. A workspace install also updates the stock project `AGENTS.md`. Locally edited instructions are preserved. [Codex skill install paths](https://developers.openai.com/api/reference/cli)
 
 ## Workspace specification
 
@@ -48,7 +48,7 @@ Projects have a root `README.md` and `AGENTS.md`. Create the other root director
 | Path | Contents |
 | --- | --- |
 | `mechanical/` | Native mechanical designs, assemblies and parts |
-| `electrical/` | Native KiCad projects, schematics, boards and supporting design files |
+| `electrical/` | Native PCBCraft projects, plus existing KiCad designs and supporting files |
 | `firmware/` | Independent firmware Git repositories with their source and build instructions, created when needed |
 | `documentation/` | Project planning, requirements, specifications, architecture, assembly instructions and test reports |
 | `agent/` | ADRs, working context, task state, tool metadata, raw engineering data, logs, caches and temporary files |
@@ -129,11 +129,30 @@ Renders are the primary review surface during mechanical iteration. After a succ
 
 Run `hw prereq` on a new devbox, including before creating or restoring a project. Use `hw prereq --json` when you want Codex or a script to read the inventory. It reports installed versions, missing tools, tested baselines, and upstream install sources. For example, an older Blender version is flagged for review against the version used in the headless smoke test. Use the versions your project needs and run a representative smoke test after setup.
 
-The inventory includes Codex, SolidCraft, KiCad, Blender, Git, and optional simulation tools such as ngspice, OpenFOAM and CalculiX. Its optional MCP entries report whether Codex has a matching server configured or disabled. Check connectivity and native tool behavior separately. Use the local CLI workflow whenever that is sufficient. Keep any project-specific packages, version pins and solver integrations in `agent/toolchain.md`; exports carry that file alongside the detected `toolchain.json`.
+The inventory includes SolidCraft, PCBCraft, FieldCraft, Blender, Codex and Git. It also checks KiCad for existing projects and ngspice, OpenFOAM and CalculiX for cases that use those tools. MCP status reflects Codex configuration. Verify connectivity and native tool behavior on the devbox.
 
-Codex, SolidCraft, KiCad and Blender run on a headless development box. The default authoring tools are SolidCraft for mechanical CAD and KiCad for electrical CAD. The agent reports tooling blockers and gets your direction before changing CAD applications or native formats. The review outputs should be directly readable from a laptop or mobile device. Verify headless SolidCraft preview and drawing export, KiCad file and manufacturing workflows, and Blender EEVEE on the actual Blender build, GPU and driver combination. EEVEE uses the GPU for rendering. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
+Use SolidCraft for mechanical CAD, PCBCraft for new electrical designs, FieldCraft for supported structural, thermal and fluid simulations, and Blender EEVEE for finished product shots. Keep existing KiCad projects in their native workflow. Use ngspice for SPICE and the project-selected solver for cases outside FieldCraft's capabilities. Record project-specific versions and solver choices in `agent/toolchain.md`; exports carry it alongside the detected `toolchain.json`.
 
-The validation workflow should accommodate SPICE, CFD and FEM tools as needed. Keep solver working files and reproducibility data under `agent/` and publish readable results and charts relevant to the design.
+For vendor-backed agent authoring, you can register the headless MCP tools with Codex. [PCBCraft MCP](https://github.com/tangency-labs/pcbcraft/blob/v0.2.0/docs/mcp.md) · [FieldCraft MCP](https://github.com/tangency-labs/fieldcraft/blob/v0.9.1/docs/mcp.md)
+
+```bash
+codex mcp add pcbcraft -- pcbcraft-cli mcp
+codex mcp add fieldcraft -- fieldcraft-cli mcp --headless
+```
+
+Check headless snapshots, board exports and simulation runs on the target devbox. For SolidCraft-to-FieldCraft exchange, use a STEP export of the pinned design when the installed FieldCraft cannot read the SolidCraft format. Verify Blender EEVEE with the installed build and graphics driver. Publish readable simulation summaries and charts with the design. Keep native solver cases, retained raw output and reproducibility inputs under `agent/`. [Blender EEVEE limitations](https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html)
+
+## Native files and Git
+
+You can put the workspace in a Git repository for source history and review. Keep `hw` revisions and pinned component paths for design milestones.
+
+| Tool | What to track for readable changes |
+| --- | --- |
+| SolidCraft | Save simple models as native `.json`. Keep `.sc` containers for designs with large embedded imports and use SolidCraft's `textconv` driver for local Git diffs. [SolidCraft file formats](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/docs/book/src/guide/files.md#designs-in-git) |
+| PCBCraft | Commit the complete native project folder, including `project.json`, sheets, boards, pinned libraries and assets. Use `.pc` as a packed project. [PCBCraft project storage](https://github.com/tangency-labs/pcbcraft/blob/v0.2.0/docs/formats/native-project-storage.md#file-encodings-and-save-behavior) |
+| FieldCraft | Track the replayable JSON journal and its geometry inputs. A native `.fieldcraft` file is a ZIP containing model and journal JSON and additional data such as meshes and results. [FieldCraft file format](https://github.com/tangency-labs/fieldcraft/blob/v0.9.1/docs/formats/fieldcraft.md) |
+
+Keep the relative `latest` links and the dependency and integrity records under `agent/hw/` with the workspace. Git checkouts preserve symlinks on the supported Linux devbox. Use continuation ZIPs to preserve empty directories and restore read-only permissions. Transfer the design repository separately if you want to keep its Git history. Open and validate native designs after merging edits.
 
 ## Portable project export and restore
 
@@ -165,13 +184,13 @@ Run `hw export` from the workspace to write a continuation ZIP to a chosen local
 - Finishing a mechanical design starts drawing and EEVEE product-shot preparation. A reviewer can request changes within the editable revision or defer a deliverable. Deferred work is visible in the continuation handoff. Editable Blender scenes and render inputs are kept under `agent/`.
 - Export a project with an active revision, a frozen component, a variant, a firmware pin and deferred work. Restore it to a new location using the bundle guide. Verify links, frozen fingerprints, the firmware commit, toolchain requirements and the recorded next task. The source workspace and any existing restore destination are preserved.
 - Cleanup previews the exact candidates without changing files. Cleanup and archiving obey the agreed policies and preserve active source files, historical revisions, and files referenced by them.
-- The mechanical and KiCad examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
+- Mechanical, electrical and simulation examples can be opened in the selected native tools. Compatibility checks cover opening from both the symbolic and physical paths, relative references, and a native save round trip.
 
 ## Testing
 
 Run `cargo test --locked` for CLI integration tests. They exercise explicit freezes, independent variants, pinned components, stale renders and export/restore with a firmware repository. Run `cargo clippy --all-targets -- -D warnings` with Clippy installed.
 
-The headless Linux smoke run used SolidCraft 0.55.0, KiCad 9.0.2 and Blender 4.3.2. It checked a SolidCraft assembly with a relative pin after moving the source workspace aside, a dimensioned PDF, an EEVEE product shot, KiCad Gerber and drill output, and a KiCad project-relative STEP model before and after restoring the workspace. Repeat these checks on the target devbox and graphics stack.
+The headless Linux smoke run used SolidCraft 0.55.0, KiCad 9.0.2 and Blender 4.3.2. It checked a SolidCraft assembly with a relative pin after moving the source workspace aside, a dimensioned PDF, an EEVEE product shot, KiCad Gerber and drill output, and a KiCad project-relative STEP model before and after restoring the workspace. A later smoke run verified a PCBCraft 0.2.0 project folder and netlist inspection after Git checkout, replayed a FieldCraft 0.9.1 cantilever journal, and checked STEP exchange for a SolidCraft model newer than FieldCraft’s native reader. Repeat the checks relevant to your project on the target devbox and graphics stack.
 
 ## Releases
 
