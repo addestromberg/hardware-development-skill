@@ -6,15 +6,17 @@ A small CLI tool and skills for structuring directory and file based hardware de
 
 ## Install on a Linux devbox
 
-Download the v0.1.0 archive matching `uname -m` and `SHA256SUMS` from the release. The archives contain standalone Linux binaries for x86-64 and ARM64. [v0.1.0 release](https://github.com/addestromberg/hardware-development-skill/releases/tag/v0.1.0)
+Download the v0.2.0 archive matching `uname -m` and `SHA256SUMS` from the release. The archives contain standalone Linux binaries for x86-64 and ARM64. [v0.2.0 release](https://github.com/addestromberg/hardware-development-skill/releases/tag/v0.2.0)
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS &&
-  tar -xzf "hw-v0.1.0-linux-$(uname -m).tar.gz" hw &&
+  tar -xzf "hw-v0.2.0-linux-$(uname -m).tar.gz" hw &&
   install -D -m 755 hw ~/.local/bin/hw
 ```
 
-With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the inventory to set up Codex and the native tools that the project needs. For the PCBCraft and FieldCraft defaults on the development branch, run `cargo install --locked --path .` from a checkout with stable Rust.
+With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the inventory to set up Codex and the native tools that the project needs. To build from source, run `cargo install --locked --path .` from a checkout with stable Rust.
+
+After updating an existing installation, run `hw skills install` from each workspace where the skill is installed, then start a fresh Codex session.
 
 ## Start or restore a project
 
