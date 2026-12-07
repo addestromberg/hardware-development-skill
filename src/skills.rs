@@ -14,6 +14,7 @@ const CONTENTS: &[(&str, &[u8], &[&str])] = &[
         &[
             "c52a1a01918f9757e26f0051f41b362ae367e8d92e82ebe7b970229758409506",
             "aa354510d0a4d1d7c786ec7bcf0fddf15d190bb683540321f8533032f014be20",
+            "3bf82bb4ad2c21a8fc2683dd48b20e1f867ddae4e7323a1b771b0b7e0a25c492",
         ],
     ),
     (

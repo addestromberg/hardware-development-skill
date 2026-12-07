@@ -18,6 +18,8 @@ With `~/.local/bin` on your `PATH`, run `hw --version` and `hw prereq`. Use the 
 
 After updating an existing installation, run `hw skills install` from each workspace where the skill is installed, then start a fresh Codex session.
 
+The Git setup and firmware commands below are available on the `development` branch. Use the source install to try them with the current release still at v0.2.0.
+
 ## Start or restore a project
 
 For a new project:
@@ -31,6 +33,8 @@ hw status
 ```
 
 Open the project in Codex and invoke the [`$hw-workspace` skill](skills/hw-workspace/SKILL.md). The generated `AGENTS.md` records the rules for checking references, replacing renders and making deliberate revisions.
+
+`hw init` creates an empty local Git repository on `main` and writes `.gitignore` and `.gitattributes`. Make the first commit and add a remote with ordinary Git commands when you are ready. Use `hw init my-project --no-git` for a filesystem-only workspace.
 
 To continue an existing project, extract its ZIP and ask Codex to restore the project using `RESTORE.md` and `toolchain.json`. You can also restore directly from the ZIP:
 
@@ -83,7 +87,7 @@ mechanical/mirror-assembly/
 
 ## CLI and skills
 
-The core Rust CLI uses filesystem records, relative symbolic links and local commands. Git is used for firmware pins and history. Native engineering tools run on the devbox and generate files the CLI can track.
+The core Rust CLI uses filesystem records, relative symbolic links and local commands. Git supports workspace history, separate firmware repositories and commit pins. Native engineering tools run on the devbox and generate files the CLI can track.
 
 ```bash
 hw init my-project
@@ -112,6 +116,14 @@ Store a fingerprint of the native source files that were checked. If a checked f
 ## Firmware
 
 Firmware uses Git for its own development history. Mechanical and electrical designs use `hw` filesystem revisions. One firmware repository can serve several electrical designs or revisions.
+
+Run `hw firmware new controller` to initialize a local Git repository in `firmware/controller`. Make its first commit and push it to a remote you choose. Then link it to the hardware project as a submodule.
+
+```bash
+hw firmware add controller https://github.com/your-account/controller-firmware.git
+```
+
+The same command clones an existing firmware repository if the folder is absent. It stages `.gitmodules` and the firmware commit reference for the next hardware project commit. Use `git clone --recurse-submodules` to check out the hardware project with its firmware, or `git submodule update --init --recursive` after cloning. After publishing new firmware commits, stage the firmware path in the hardware repo when you want to advance its submodule checkout.
 
 A board revision that declares a firmware dependency can freeze once it has an explicit, locally verifiable firmware commit. Record the repository's workspace-relative path and the full Git commit ID in the board's frozen revision metadata under `agent/`. A board without a firmware dependency can freeze on its own. An editable board can declare a firmware dependency before its commit is chosen.
 
@@ -146,7 +158,7 @@ Check headless snapshots, board exports and simulation runs on the target devbox
 
 ## Native files and Git
 
-You can put the workspace in a Git repository for source history and review. Keep `hw` revisions and pinned component paths for design milestones.
+Use Git for source history and review, and keep `hw` revisions and pinned component paths for design milestones. The generated `.gitignore` covers common credentials, scratch files and standalone firmware repos. Add project-specific ignore rules for disposable tool output. Design files and deliverables, including binary manufacturing files and ZIPs, can be tracked. The generated `.gitattributes` preserves line endings for revision fingerprints, enables JSON diffs and assigns the SolidCraft diff driver. To enable the driver locally, run `git config --local diff.solidcraft.textconv 'solidcraft-cli textconv'` with SolidCraft installed.
 
 | Tool | What to track for readable changes |
 | --- | --- |
@@ -161,7 +173,7 @@ Keep the relative `latest` links and the dependency and integrity records under 
 Run `hw export` from the workspace to write a continuation ZIP to a chosen local path. Copy the completed file to Proton Drive, an external disk or another storage location. Export is separate from changing a design's lifecycle with `hw archive`.
 
 - Package the engineering workspace, current and frozen revisions, variants, documentation, dependency and integrity records, and agent files needed to continue or reproduce work. Include project-owned render inputs, retained solver data and firmware history, including pinned commits and in-progress working files. Leave out disposable logs and caches, host credentials and secret values. Report missing data needed for continuation.
-- Put a `RESTORE.md` at the bundle root. It tells a human or Codex how to get a compatible `hw` version, restore the project, check and install missing tools, and find the current task and deferred work. Record the project toolchain with tool versions, installation sources, project-owned configuration, and relevant host requirements such as the graphics stack for EEVEE. Record project-specific tools in `agent/toolchain.md`, and the active task and pending work in `agent/handoff.md`. Put any additional sensitive files to omit in `agent/export-ignore.txt`, one exact workspace-relative file or directory per line. Firmware export supports full local SHA-1 Git repositories and preserves working changes. Reconnect remotes when needed on the restored machine.
+- Put a `RESTORE.md` at the bundle root. It tells a human or Codex how to get a compatible `hw` version, restore the project, check and install missing tools, and find the current task and deferred work. Record the project toolchain with tool versions, installation sources, project-owned configuration, and relevant host requirements such as the graphics stack for EEVEE. Record project-specific tools in `agent/toolchain.md`, and the active task and pending work in `agent/handoff.md`. Put any additional sensitive files to omit in `agent/export-ignore.txt`, one exact workspace-relative file or directory per line. Complete local SHA-1 firmware repositories, including initialized submodules, restore as standalone checkouts with their history and working changes. Reconnect remotes when needed on the restored machine.
 - Restore verifies file checksums from the export manifest, recreates relative symbolic links and read-only state for frozen revisions, and runs workspace validation. Record link targets in the manifest so restore can rebuild them when a ZIP extractor does not preserve links. Restore into a new workspace. Codex follows the guide to install tools where needed, resolve checks relevant to the task, and resume the recorded work.
 - A continuation request can start with, “Restore this project for continuation,” from the extracted bundle. The restore guide should work on a fresh machine where the project tools have yet to be installed.
 
@@ -179,6 +191,7 @@ Run `hw export` from the workspace to write a continuation ZIP to a chosen local
 - Routine edits keep the version number. Freezing makes the revision read-only in place, with `latest` still pointing to it. An explicit new revision advances `latest` to a writable copy and preserves the outgoing revision. Failed operations preserve the previous active design and its contents.
 - A variant advances its own `latest` and revision history independently. A frozen assembly's component references point to frozen revisions. It continues to open with those components when their designs advance.
 - A workspace with no Git metadata can create, freeze, clone and validate a revision. Validation detects a frozen file that changes even if the filesystem permissions have been reset.
+- A new Git workspace can be committed and cloned with its relative links, frozen revision records and managed deliverables intact. Firmware submodules can be checked out with the hardware project and restored independently from a continuation ZIP.
 - Validation has deterministic diagnostics and exit codes. It detects invalid or broken `latest` links and missing or mutable dependencies within the agreed dependency model. Tests include paths that would escape the workspace and mutation attempts that would overwrite existing data.
 - A native source edit, addition or deletion invalidates the previous dependency check until the references are checked again. A missing record and a checked empty list have distinct validation results.
 - A board with a declared firmware dependency can freeze only with a valid local commit. Its firmware pin survives a branch change and validation reports a missing commit.

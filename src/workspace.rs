@@ -49,7 +49,7 @@ struct Revision {
     path: PathBuf,
 }
 
-fn slug(value: &str) -> Result<()> {
+pub(crate) fn slug(value: &str) -> Result<()> {
     if value.is_empty()
         || !value.as_bytes()[0].is_ascii_alphanumeric()
         || !value
@@ -97,12 +97,13 @@ pub fn git(repo: &Path, args: &[&str]) -> Result<String> {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_INDEX_FILE")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
-        .context("running Git for firmware")?;
+        .context("running Git")?;
     if !result.status.success() {
         bail!(
             "git {} in {}: {}",
@@ -158,7 +159,7 @@ fn optional_file(root: &Path, relative: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(current))
 }
 
-pub fn init(path: &Path) -> Result<()> {
+pub fn init(path: &Path, with_git: bool) -> Result<()> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -174,6 +175,9 @@ pub fn init(path: &Path) -> Result<()> {
     let stage = tempfile::tempdir_in(parent)?;
     fs::write(stage.path().join("README.md"), format!("# {name}\n"))?;
     fs::write(stage.path().join("AGENTS.md"), project_agents())?;
+    if with_git {
+        crate::git_setup::init_project(stage.path())?;
+    }
     fs::rename(stage.path(), path)?;
     Ok(())
 }

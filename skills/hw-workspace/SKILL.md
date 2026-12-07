@@ -7,6 +7,8 @@ description: Initialize, edit, validate, freeze, export, or restore a filesystem
 
 Run `hw` inside the project. Read the project's `AGENTS.md` and `README.md` first. For an extracted continuation bundle, follow `RESTORE.md`. Run `hw status` and `hw validate` to see the active revisions and anything that needs attention.
 
+Use `hw init <project>` to start a local Git workspace with standard ignore and attribute files. Use `--no-git` when the user requests a filesystem-only project. Track native engineering files, published deliverables, relative `latest` links and the records under `agent/hw/` together.
+
 ## Use the project toolchain
 
 Use SolidCraft for mechanical authoring, assembly edits, review snapshots and dimensioned drawings. Use `solidcraft-cli` or the configured SolidCraft MCP. Save simple designs as native SolidCraft JSON when the project tracks them in Git. For import-heavy designs, keep the `.sc` container and use SolidCraft's Git text diff driver when useful. Preserve the format of existing designs.
@@ -21,7 +23,7 @@ If a selected tool is missing or fails a required operation, run `hw prereq` and
 
 1. Open the editable `latest` revision. Keep routine edits in this revision. A human must decide when to freeze or make another revision. Run `hw version freeze <design>` or `hw version new <design>` at their direction.
 2. Inspect native references with the authoring tool after changes. Record the verified workspace-relative paths with `hw deps set <design> [exact-file-paths...]`, using an empty list for a design without shared components. Use `--input <revision-relative-file>` for relevant sources outside the recognized CAD formats. A frozen assembly must pin frozen component versions. If an application resolves dependencies differently through `latest`, use the physical revision path and verify the restored path before relying on it.
-3. Link a firmware checkout with `hw deps set <design> ... --firmware firmware/<repo>@<full-commit-id>`. A repo path alone records a pending pin during iteration. Include all native dependency paths when updating the record. Use ordinary Git commands for firmware work.
+3. Use `hw firmware new <name>` to create a local firmware repository. When the user supplies a remote, use `hw firmware add <name> <url>` to link an existing repository as a submodule or to register the local checkout after its first commit is on the remote. Use `hw deps set <design> ... --firmware firmware/<repo>@<full-commit-id>` to pin the board's firmware. A repo path alone records a pending pin during iteration. Include all native dependency paths when updating the record.
 4. Use `hw variant new <design> <name>` to start an independent variant. It starts with an empty `v001`. When reusing files, inspect and recheck the relative native references after moving them to the variant's deeper location. Archive in place with `hw archive <design>` when asked.
 
 ## Refresh review outputs

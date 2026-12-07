@@ -39,8 +39,16 @@ fn bad(output: Output, diagnostic: &str) {
 
 impl Project {
     fn new() -> Self {
+        Self::init(&["init", "--no-git", "bench"])
+    }
+
+    fn with_git() -> Self {
+        Self::init(&["init", "bench"])
+    }
+
+    fn init(args: &[&str]) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        good(run(temp.path(), &["init", "bench"]));
+        good(run(temp.path(), args));
         let root = temp.path().join("bench");
         Self { temp, root }
     }
@@ -650,4 +658,197 @@ fn validate_tracks_packed_pcbcraft_and_fieldcraft_inputs() {
     project.hw(&["deps", "set", "electrical/packed-board"]);
     project.hw(&["deps", "set", "mechanical/analysis"]);
     project.hw(&["validate"]);
+}
+
+#[test]
+fn init_scaffolds_git_and_a_clone_keeps_the_frozen_revision() {
+    let project = Project::with_git();
+    assert_eq!(
+        git(&project.root, &["symbolic-ref", "--short", "HEAD"]),
+        "main"
+    );
+    assert!(git(&project.root, &["remote"]).is_empty());
+    assert!(project.root.join(".gitignore").is_file());
+    assert!(project.root.join(".gitattributes").is_file());
+    assert!(fs::read_to_string(project.root.join(".gitattributes"))
+        .unwrap()
+        .contains("*.sc diff=solidcraft"));
+    project.hw(&["design", "new", "electrical", "controller"]);
+    project.file(
+        "electrical/controller/latest/project.json",
+        r#"{"format":"pcbcraft-project/68"}"#,
+    );
+    project.file(
+        "electrical/controller/latest/manufacturing/controller.bin",
+        "published firmware",
+    );
+    project.file(
+        "electrical/controller/latest/manufacturing/gerbers.zip",
+        "published archive",
+    );
+    project.file("agent/tmp/probe.bin", "temporary bytes");
+    project.hw(&["deps", "set", "electrical/controller"]);
+    project.hw(&["version", "freeze", "electrical/controller"]);
+    git(&project.root, &["add", "."]);
+    let index = git(&project.root, &["ls-files", "--stage"]);
+    assert!(index
+        .lines()
+        .any(|l| l.starts_with("120000 ") && l.ends_with("electrical/controller/latest")));
+    assert!(index.contains("electrical/controller/versions/v001/manufacturing/controller.bin"));
+    assert!(index.contains("electrical/controller/versions/v001/manufacturing/gerbers.zip"));
+    assert!(!index.contains("agent/tmp/probe.bin"));
+    git(
+        &project.root,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "Freeze design",
+        ],
+    );
+    git(
+        project.temp.path(),
+        &["clone", "--no-local", "bench", "clone"],
+    );
+    good(run(&project.temp.path().join("clone"), &["validate"]));
+}
+
+#[test]
+fn firmware_submodule_can_be_cloned_and_restored_as_a_standalone_repo() {
+    let project = Project::with_git();
+    project.hw(&["firmware", "new", "controller"]);
+    let firmware = project.root.join("firmware/controller");
+    assert!(firmware.join(".git").is_dir());
+    assert!(git(&project.root, &["status", "--porcelain", "--", "firmware"]).is_empty());
+    bad(
+        run(
+            &project.root,
+            &[
+                "firmware",
+                "add",
+                "controller",
+                "https://example.invalid/controller.git",
+            ],
+        ),
+        "commit the firmware",
+    );
+    project.file("firmware/controller/main.c", "initial source");
+    git(&firmware, &["add", "."]);
+    git(
+        &firmware,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "Add firmware",
+        ],
+    );
+    let pin = git(&firmware, &["rev-parse", "HEAD"]);
+    let remote = project.temp.path().join("controller.git");
+    git(
+        project.temp.path(),
+        &[
+            "clone",
+            "--bare",
+            firmware.to_str().unwrap(),
+            remote.to_str().unwrap(),
+        ],
+    );
+    project.hw(&["firmware", "add", "controller", remote.to_str().unwrap()]);
+    assert!(git(
+        &project.root,
+        &["ls-files", "--stage", "--", "firmware/controller"]
+    )
+    .starts_with(&format!("160000 {pin} ")));
+    assert!(project.root.join(".gitmodules").is_file());
+
+    let remote_consumer = Project::with_git();
+    good(
+        Command::new(env!("CARGO_BIN_EXE_hw"))
+            .current_dir(&remote_consumer.root)
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .args(["firmware", "add", "controller", remote.to_str().unwrap()])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        git(
+            &remote_consumer.root.join("firmware/controller"),
+            &["rev-parse", "HEAD"]
+        ),
+        pin
+    );
+
+    project.hw(&["design", "new", "electrical", "controller"]);
+    project.file(
+        "electrical/controller/latest/project.json",
+        r#"{"format":"pcbcraft-project/68"}"#,
+    );
+    project.hw(&[
+        "deps",
+        "set",
+        "electrical/controller",
+        "--firmware",
+        &format!("firmware/controller@{pin}"),
+    ]);
+    project.hw(&["version", "freeze", "electrical/controller"]);
+    git(&project.root, &["add", "."]);
+    git(
+        &project.root,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "Pin firmware",
+        ],
+    );
+    git(
+        project.temp.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "clone",
+            "--no-local",
+            "--recurse-submodules",
+            "bench",
+            "clone",
+        ],
+    );
+    let cloned = project.temp.path().join("clone");
+    assert!(cloned.join("firmware/controller/.git").is_file());
+    good(run(&cloned, &["validate"]));
+    fs::write(
+        cloned.join("firmware/controller/main.c"),
+        "uncommitted source",
+    )
+    .unwrap();
+    let bundle = project.temp.path().join("firmware.zip");
+    good(run(&cloned, &["export", bundle.to_str().unwrap()]));
+    let restored = project.temp.path().join("restored");
+    good(run(
+        &cloned,
+        &[
+            "restore",
+            bundle.to_str().unwrap(),
+            restored.to_str().unwrap(),
+        ],
+    ));
+    let restored_firmware = restored.join("firmware/controller");
+    assert!(restored_firmware.join(".git").is_dir());
+    assert!(!restored_firmware.join(".git/config").exists());
+    assert_eq!(git(&restored_firmware, &["rev-parse", "HEAD"]), pin);
+    assert_eq!(
+        fs::read_to_string(restored_firmware.join("main.c")).unwrap(),
+        "uncommitted source"
+    );
+    good(run(&restored, &["validate"]));
 }

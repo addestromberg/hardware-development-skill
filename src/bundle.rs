@@ -96,7 +96,7 @@ fn restore_guide(workspace: &str) -> String {
         r#"# Restore {workspace} for continuation
 
 1. Open a shell or Codex at this extracted bundle. You can ask, “Restore this project for continuation.”
-2. Read `toolchain.json` for the detected development tools, versions and official installation sources. Read `project/agent/toolchain.md` if present for project-specific tools, build settings and prerequisites. Run `hw prereq --json` on the new box once `hw` is available. Compare it with the exported inventory and install the tools and optional servers needed by this project. GPU drivers and credentials must be supplied by the new host. Configure firmware remotes again if needed.
+2. Read `toolchain.json` for the detected development tools, versions and official installation sources. Read `project/agent/toolchain.md` if present for project-specific tools, build settings and prerequisites. Run `hw prereq --json` on the new box once `hw` is available. Compare it with the exported inventory and install the tools and optional servers needed by this project. GPU drivers and credentials must be supplied by the new host. Restored firmware repositories are standalone checkouts. Configure their remotes again if needed.
 3. Install `hw` from the hardware-development-skill repository if it is missing. The detected `hw` version is in `toolchain.json`.
 4. Run `hw restore . ../restored-project` to verify the files, recreate relative symbolic links, restore filesystem permissions and check the workspace. A ZIP can also be passed directly as the source. Pick a new destination directory.
 5. Run `hw skills install` in the restored project to make the bundled `hw-workspace` skill available to Codex. Open the project and read `AGENTS.md`, `README.md` and `agent/handoff.md` if present. Review `hw status` and `hw validate` and continue the recorded next task. Resolve tool, credential or project validation issues that affect that task.
@@ -104,17 +104,51 @@ fn restore_guide(workspace: &str) -> String {
     )
 }
 
-fn check_firmware_repository(root: &Path, path: &Path) -> Result<()> {
-    let meta = root.join(path);
-    if !meta.symlink_metadata()?.is_dir() {
+fn firmware_git_dir(root: &Path, marker: &files::Entry) -> Result<PathBuf> {
+    let path = root.join(&marker.path);
+    if marker.metadata.is_dir() {
+        return Ok(path);
+    }
+    if !marker.metadata.is_file() {
+        bail!("invalid firmware Git metadata: {}", marker.path.display());
+    }
+
+    // Submodule checkouts store metadata in the parent repository. Only accept registered
+    // submodules whose metadata stays inside this workspace's Git module store.
+    let repo_path = marker.path.parent().unwrap();
+    let pointer = fs::read_to_string(&path)?;
+    let target = pointer
+        .strip_prefix("gitdir: ")
+        .map(str::trim_end)
+        .filter(|target| !target.is_empty())
+        .context("invalid firmware Git directory pointer")?;
+    let actual = root.join(repo_path).join(target).canonicalize()?;
+    let modules = files::plain(root, Path::new(".git/modules"))?;
+    if !actual.is_dir() || actual == modules || !actual.starts_with(&modules) {
         bail!(
-            "portable firmware export requires a Git directory, not a linked worktree: {}",
-            meta.display()
+            "firmware Git directory is outside the workspace module store: {}",
+            repo_path.display()
         );
     }
-    let repo = meta.parent().unwrap();
+    let repo = repo_path.to_str().context("firmware path is not UTF-8")?;
+    let registered = workspace::git(
+        root,
+        &["--literal-pathspecs", "ls-files", "--stage", "--", repo],
+    )?;
+    if !registered
+        .lines()
+        .any(|line| line.starts_with("160000 ") && line.ends_with(&format!("\t{repo}")))
+    {
+        bail!("linked firmware checkout must be a registered submodule: {repo}");
+    }
+    Ok(actual)
+}
+
+fn check_firmware_repository(repo: &Path, meta: &Path) -> Result<()> {
     let format = workspace::git(repo, &["rev-parse", "--show-object-format"])?;
     if format != "sha1"
+        || meta.join("commondir").exists()
+        || meta.join("reftable").exists()
         || meta.join("shallow").exists()
         || meta.join("objects/info/alternates").exists()
     {
@@ -140,6 +174,34 @@ fn check_firmware_repository(root: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn export_entries(
+    root: &Path,
+    skip: &impl Fn(&Path) -> bool,
+) -> Result<Vec<(files::Entry, PathBuf)>> {
+    let mut result = Vec::new();
+    for mut entry in files::entries(root, skip)? {
+        let path = root.join(&entry.path);
+        if entry.path.starts_with("firmware") && entry.path.file_name().is_some_and(|n| n == ".git")
+        {
+            let metadata = firmware_git_dir(root, &entry)?;
+            check_firmware_repository(path.parent().unwrap(), &metadata)?;
+            if metadata != path {
+                let prefix = entry.path.clone();
+                entry.metadata = metadata.symlink_metadata()?;
+                result.push((entry, metadata.clone()));
+                for mut child in files::entries(&metadata, &|p| skip(&prefix.join(p)))? {
+                    let source = metadata.join(&child.path);
+                    child.path = prefix.join(&child.path);
+                    result.push((child, source));
+                }
+                continue;
+            }
+        }
+        result.push((entry, path));
+    }
+    Ok(result)
+}
+
 pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
     if files::exists(output) {
         bail!("export already exists: {}", output.display());
@@ -155,7 +217,7 @@ pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
         .context("workspace name is not UTF-8")?;
     workspace.verify_firmware()?;
     let excluded = ignored(&workspace.root)?;
-    let tree = files::entries(&workspace.root, &|p| {
+    let tree = export_entries(&workspace.root, &|p| {
         exclude(p) || excluded.iter().any(|x| p.starts_with(x))
     })?;
     let mut manifest = Manifest {
@@ -169,11 +231,7 @@ pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
         .compression_method(CompressionMethod::Deflated)
         .large_file(true);
     let mut checks = BTreeMap::new();
-    for e in tree {
-        let path = workspace.root.join(&e.path);
-        if e.path.starts_with("firmware") && e.path.file_name().is_some_and(|n| n == ".git") {
-            check_firmware_repository(&workspace.root, &e.path)?;
-        }
+    for (e, path) in tree {
         let kind = if e.metadata.is_dir() {
             Kind::Directory
         } else if e.metadata.is_symlink() {
@@ -209,7 +267,7 @@ pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
                 bytes += size as u64;
             }
             let sha256 = format!("{:x}", digest.finalize());
-            checks.insert(e.path.clone(), sha256.clone());
+            checks.insert(path, sha256.clone());
             Kind::File { bytes, sha256 }
         };
         manifest.entries.push(Entry {
@@ -219,7 +277,7 @@ pub fn export(workspace: &Workspace, output: &Path) -> Result<()> {
         });
     }
     for (path, expected) in checks {
-        if files::file_hash(&workspace.root.join(&path))? != expected {
+        if files::file_hash(&path)? != expected {
             bail!("file changed during export: {}", path.display());
         }
     }

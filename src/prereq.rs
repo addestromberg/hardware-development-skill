@@ -57,11 +57,11 @@ const SOFTWARE: &[Software] = &[
     },
     Software {
         name: "Git",
-        scope: "firmware",
+        scope: "workspace and firmware",
         probes: &[("git", &["--version"])],
         tested_version: None,
         source: "https://git-scm.com/downloads",
-        detail: "Used to check firmware commit pins and preserve firmware history.",
+        detail: "Used by default for new workspaces and for firmware repositories, submodules and commit pins.",
     },
     Software {
         name: "FieldCraft",

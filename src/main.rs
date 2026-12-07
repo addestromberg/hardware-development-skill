@@ -3,6 +3,7 @@ compile_error!("hw currently requires a Unix filesystem with relative symbolic l
 
 mod bundle;
 mod files;
+mod git_setup;
 mod prereq;
 mod skills;
 mod workspace;
@@ -22,8 +23,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
-    /// Create a workspace with README.md and AGENTS.md.
-    Init { project: PathBuf },
+    /// Create a workspace and initialize Git.
+    Init {
+        project: PathBuf,
+        /// Create a filesystem-only workspace.
+        #[arg(long)]
+        no_git: bool,
+    },
     /// Check devbox tools, tested versions, and optional Codex MCP servers.
     Prereq {
         /// Output the inventory as JSON for agents and scripts.
@@ -49,6 +55,11 @@ enum Operation {
     Variant {
         #[command(subcommand)]
         command: Variant,
+    },
+    /// Create and link firmware repositories.
+    Firmware {
+        #[command(subcommand)]
+        command: FirmwareRepo,
     },
     /// List active revisions and firmware pins.
     Status,
@@ -107,6 +118,14 @@ enum Version {
 #[derive(Subcommand)]
 enum Variant {
     New { design: PathBuf, name: String },
+}
+
+#[derive(Subcommand)]
+enum FirmwareRepo {
+    /// Initialize an independent local Git repository under firmware/.
+    New { name: String },
+    /// Clone or register a firmware Git repository as a workspace submodule.
+    Add { name: String, remote: String },
 }
 
 #[derive(Subcommand)]
@@ -179,8 +198,8 @@ fn single_component(name: &str) -> Result<()> {
 
 fn run(cli: Cli) -> Result<ExitCode> {
     let command = match cli.command {
-        Operation::Init { project } => {
-            workspace::init(&project)?;
+        Operation::Init { project, no_git } => {
+            workspace::init(&project, !no_git)?;
             println!("Initialized {}", project.display());
             return Ok(ExitCode::SUCCESS);
         }
@@ -249,6 +268,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "Created {} {}",
                 design.display(),
                 workspace.new_version(&design)?
+            );
+        }
+        Operation::Firmware {
+            command: FirmwareRepo::New { name },
+        } => {
+            println!(
+                "Initialized {}",
+                git_setup::new_firmware(&workspace, &name)?.display()
+            );
+        }
+        Operation::Firmware {
+            command: FirmwareRepo::Add { name, remote },
+        } => {
+            println!(
+                "Linked {}",
+                git_setup::add_firmware(&workspace, &name, &remote)?.display()
             );
         }
         Operation::Status => {
